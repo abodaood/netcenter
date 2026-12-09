@@ -2204,9 +2204,10 @@ def vpngate_fetch(force=False):
             ip = r.get("IP") or ""
             if not ip_ok(ip):
                 continue
-            out.append({"host": r.get("HostName") or "", "ip": ip, "score": int(r.get("Score") or 0), "ping": int(r.get("Ping") or 0) or None,
-                        "mbps": round(int(r.get("Speed") or 0) / 1e6, 1), "cc": (r.get("CountryShort") or "").upper(), "country": r.get("CountryLong") or "",
-                        "sessions": int(r.get("NumVpnSessions") or 0), "uptime_h": round(int(r.get("Uptime") or 0) / 3.6e6), "log": r.get("LogType") or "",
+            N = lambda v: int(v) if str(v or "").strip().isdigit() else 0
+            out.append({"host": r.get("HostName") or "", "ip": ip, "score": N(r.get("Score")), "ping": N(r.get("Ping")) or None,
+                        "mbps": round(N(r.get("Speed")) / 1e6, 1), "cc": (r.get("CountryShort") or "").upper(), "country": r.get("CountryLong") or "",
+                        "sessions": N(r.get("NumVpnSessions")), "uptime_h": round(N(r.get("Uptime")) / 3.6e6), "log": r.get("LogType") or "",
                         "ovpn": bool(r.get("OpenVPN_ConfigData_Base64"))})
             if r.get("OpenVPN_ConfigData_Base64"):
                 ovpn[ip] = r["OpenVPN_ConfigData_Base64"]

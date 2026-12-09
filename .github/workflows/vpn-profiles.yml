@@ -26,6 +26,7 @@ jobs:
           raw = urllib.request.urlopen(urllib.request.Request("http://www.vpngate.net/api/iphone/", headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "ignore")
           lines = [l for l in raw.splitlines() if l and not l.startswith("*")]; lines[0] = lines[0].lstrip("#")
           rows = [r for r in csv.DictReader(io.StringIO("\n".join(lines))) if r.get("OpenVPN_ConfigData_Base64")]
+          N = lambda v: int(v) if str(v or "").strip().isdigit() else 0
           by = {}
           for r in rows: by.setdefault(r["CountryShort"], []).append(r)
           print("servers", len(rows), "countries", sorted(by))
@@ -36,7 +37,7 @@ jobs:
                   subprocess.run(["openvpn3", "session-manage", "--path", pth, "--disconnect"], capture_output=True)
           ok = {}
           for cc, L in sorted(by.items()):
-              L.sort(key=lambda r: -int(r["Speed"] or 0) / (1 + int(r["Ping"] or 300) / 100))
+              L.sort(key=lambda r: -N(r["Speed"]) / (1 + (N(r["Ping"]) or 300) / 100))
               for r in L[:4]:
                   cfg = patch(base64.b64decode(r["OpenVPN_ConfigData_Base64"]).decode("utf-8", "ignore"))
                   fn = f"out/NetCenter-{cc}-{r['IP'].replace('.', '-')}.ovpn"
@@ -52,7 +53,7 @@ jobs:
                       time.sleep(2)
                       try:
                           ctry = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=15)).get("country", "")
-                          t = time.time(); urllib.request.urlopen("https://speed.cloudflare.com/__down?bytes=5000000", timeout=40).read(); mb = round(40 / (time.time() - t), 1)
+                          t = time.time(); n = len(urllib.request.urlopen(urllib.request.Request("http://speedtest.tele2.net/10MB.zip", headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()); mb = round(n * 8 / 1e6 / (time.time() - t), 1)
                       except Exception:
                           ctry = ctry or "?"
                   kill()
