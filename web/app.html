@@ -656,7 +656,7 @@ const ISUB={
   const H=await api('/api/hotspot');
   if(!H.enabled){el.innerHTML=`<div class="card"><h2>${ic('users',20)} نت كافيه</h2><p class="muted">حدود السرعة لكل جهاز تعمل الآن من صفحة الجهاز. لتفعيل الكروت: شغّل Hotspot في MikroTik (IP ← Hotspot ← Setup).</p></div>`;return}
   const unused=H.users.filter(u=>!u.bytes&&(!u.uptime||u.uptime==='0s'));
-  el.innerHTML=`<div class="kpis"><div class="kpi"><b class="num">${H.active.length}</b><span>جلسة نشطة</span></div><div class="kpi"><b class="num">${H.users.length}</b><span>مستخدم/كرت</span></div><div class="kpi"><b class="num">${unused.length}</b><span>كرت غير مستخدم</span></div><div class="kpi"><b class="num">${H.profiles.length}</b><span>باقة</span></div></div>
+  el.innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:14px"><div class="kpi"><b class="num">${H.active.length}</b><small>جلسة نشطة</small></div><div class="kpi"><b class="num">${H.users.length}</b><small>مستخدم/كرت</small></div><div class="kpi"><b class="num">${unused.length}</b><small>كرت غير مستخدم</small></div><div class="kpi"><b class="num">${H.profiles.length}</b><small>باقة</small></div></div>
   <div class="card"><h2>${ic('qr',20)} إنشاء كروت</h2>
    <div class="grid2"><div><label class="f" for="cN">العدد</label><input id="cN" class="num" inputmode="numeric" value="20"></div>
    <div><label class="f" for="cP">الباقة</label><select id="cP">${H.profiles.map(p=>`<option>${esc(p.name)}</option>`).join('')}</select></div>
