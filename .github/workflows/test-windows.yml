@@ -1,0 +1,87 @@
+name: Test Python edition on Windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy like a user would (extract to a folder)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\NC | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging' } | Copy-Item -Destination C:\NC -Recurse
+          Get-ChildItem C:\NC | Select-Object Name
+
+      - name: 1) Start-NetCenter.bat (first run installs libraries)
+        shell: pwsh
+        run: |
+          $env:NETCENTER_NO_BROWSER = '1'
+          Start-Process cmd.exe -ArgumentList '/c', 'C:\NC\Start-NetCenter.bat < nul > C:\NC\console.txt 2>&1' -WorkingDirectory C:\NC
+          $ok = $false
+          for ($i = 0; $i -lt 360; $i++) { Start-Sleep 1; try { $s = Invoke-RestMethod http://127.0.0.1:8080/api/state -TimeoutSec 2; $ok = $true; break } catch {} }
+          Get-Content C:\NC\console.txt -ErrorAction SilentlyContinue | Select-Object -Last 15
+          if (-not $ok) { Get-Content C:\NC\data\install-log.txt -ErrorAction SilentlyContinue | Select-Object -Last 40; throw 'NetCenter did not start' }
+          "STARTED after $i s — version $($s.version)"
+
+      - name: 2) Login, router (simulated), real Windows server tools
+        shell: pwsh
+        run: |
+          $B = 'http://127.0.0.1:8080'
+          function J($p, $b) { Invoke-RestMethod "$B$p" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($b | ConvertTo-Json -Depth 5))) -WebSession $global:W }
+          Invoke-RestMethod "$B/api/login" -Method Post -ContentType 'application/json' -Body '{"pin":"123456"}' -SessionVariable W | Out-Null; $global:W = $W
+          J '/api/setup' @{ url = 'demo' } | Out-Null
+          $sv = Invoke-RestMethod "$B/api/server" -WebSession $W
+          "server: $($sv.info.name) admin=$($sv.info.admin) workgroup=$($sv.info.workgroup)"
+
+          # quick share
+          $r = J '/api/shares/quick' @{ name = 'Teachers'; letter = 'T'; access = 'full' }
+          "share: $($r.unc)"; $sh = Get-SmbShare -Name Teachers -ErrorAction Stop; "  SMB share exists: $($sh.Path)"
+
+          # printer: share a local printer and distribute it
+          $r = J '/api/printers/install' @{ name = 'Microsoft Print to PDF'; share = 'PDF'; targets = 'all'; default = $true }
+          "printer share: $($r.share)"; $p = Get-Printer -Name 'Microsoft Print to PDF'; "  shared=$($p.Shared) as $($p.ShareName)"
+          if (-not $p.Shared) { throw 'printer not shared' }
+
+          # workgroup
+          J '/api/workgroup' @{ name = 'SCHOOLTEST' } | Out-Null
+          $f = Invoke-RestMethod "$B/api/fleet" -WebSession $W
+          "workgroup set to $($f.wg.name)"
+          $f.wg.token | Set-Content C:\NC\token.txt
+
+          # IP manager
+          $m = Invoke-RestMethod "$B/api/ipmap" -WebSession $W
+          "ipmap rows: $($m.rows.Count) gateway $($m.gateway)"
+
+      - name: 3) Install the client on this PC (NetCenter-Join.bat) and check it
+        shell: pwsh
+        run: |
+          $B = 'http://127.0.0.1:8080'
+          $t = (Get-Content C:\NC\token.txt).Trim()
+          Invoke-WebRequest "$B/api/agent/script?t=$t" -OutFile C:\NC\NetCenter-Join.bat
+          cmd.exe /c "C:\NC\NetCenter-Join.bat < nul" 2>&1 | Select-Object -Last 30
+          ''
+          '--- scheduled tasks'
+          Get-ScheduledTask -TaskName 'NetCenter Agent','NetCenter User' | Select-Object TaskName, State
+          '--- workgroup on this PC (applies after restart)'
+          (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' -ErrorAction SilentlyContinue).Domain
+          Get-CimInstance Win32_ComputerSystem | Select-Object Name, Workgroup, PartOfDomain
+          '--- printer connection for all users'
+          Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Print\Connections' -ErrorAction SilentlyContinue | Select-Object PSChildName
+          '--- run user part (drive T:)'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\NetCenterAgent\user.ps1
+          net use
+          '--- fleet report in NetCenter'
+          Invoke-RestMethod "$B/api/login" -Method Post -ContentType 'application/json' -Body '{"pin":"123456"}' -SessionVariable W | Out-Null
+          $f = Invoke-RestMethod "$B/api/fleet" -WebSession $W
+          $f.agents | Select-Object host, ip, workgroup, restart, online, agent | Format-Table -AutoSize | Out-String
+          $f.agents[0].steps | ForEach-Object { "  [$(if($_.ok){'OK'}else{'!!'})] $($_.name) — $($_.msg)" }
+          if ($f.total -lt 1) { throw 'agent did not report' }
+          if (-not (Get-ScheduledTask -TaskName 'NetCenter Agent' -ErrorAction SilentlyContinue)) { throw 'agent task missing' }
+
+      - name: Console log
+        if: always()
+        shell: pwsh
+        run: Get-Content C:\NC\console.txt -ErrorAction SilentlyContinue | Select-Object -Last 30

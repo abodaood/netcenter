@@ -3,6 +3,7 @@ name: Build NetCenter (Windows + Android)
 on:
   push:
     branches: [main]
+    paths-ignore: ['.github/workflows/test-windows.yml']
     tags: ['v*']
   workflow_dispatch:
 
