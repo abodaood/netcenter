@@ -98,6 +98,7 @@ if ($full) {
   $want = @($D.printers | ForEach-Object { [string]$_ })
   foreach ($p in $want) {
     $parts = $p.TrimStart('\').Split('\'); $key = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Connections\,,$($parts[0]),$($parts[1])"
+    if ($parts[0] -ieq $env:COMPUTERNAME) { Step "الطابعة $($parts[1])" $true 'على هذا الجهاز (السيرفر)'; continue }
     if (Test-Path $key) { Step "الطابعة $($parts[1])" $true 'موصولة لكل المستخدمين'; continue }
     $r = Start-Process rundll32.exe -ArgumentList @('printui.dll,PrintUIEntry', '/ga', '/q', "/n$p") -Wait -PassThru -WindowStyle Hidden
     Start-Sleep 2
@@ -157,7 +158,7 @@ $St.cmds = @($done)
 
 # --- report
 $cs = Get-CimInstance Win32_ComputerSystem; $os = Get-CimInstance Win32_OperatingSystem
-$boot = $os.ConvertToDateTime($os.LastBootUpTime).ToFileTimeUtc()
+$boot = ([datetime]$os.LastBootUpTime).ToFileTimeUtc()
 if ($restart) { $St.pendingAt = (Get-Date).ToFileTimeUtc() }
 if ($St.pendingAt -and [int64]$St.pendingAt -lt [int64]$boot) { $St.pendingAt = 0 }
 $pending = [bool]$St.pendingAt -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
@@ -165,7 +166,7 @@ $I = Ident
 $prn = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name=$_.Name; type=[string]$_.Type; status=[string]$_.PrinterStatus; shared=[bool]$_.Shared } })
 $R = [ordered]@{ token=$C.token; agent='__VER__'; host=$env:COMPUTERNAME; mac=$I.mac; ip=$I.ip; gateway=$I.gw; iface=$I.iface; dhcp=$I.dhcp
   workgroup=$cs.Workgroup; domain=[bool]$cs.PartOfDomain; os=$os.Caption; model="$($cs.Manufacturer) $($cs.Model)"; user=[string]$cs.UserName
-  ram=[math]::Round($cs.TotalPhysicalMemory/1GB,1); uptime=[int]((Get-Date) - $os.ConvertToDateTime($os.LastBootUpTime)).TotalMinutes
+  ram=[math]::Round($cs.TotalPhysicalMemory/1GB,1); uptime=[int]((Get-Date) - [datetime]$os.LastBootUpTime).TotalMinutes
   restart=[bool]$pending; printers=$prn; applied=$St.applied; done=@($done); full=[bool]$full
   steps=@($Steps); checks=[ordered]@{ router=[bool](Test-Connection $I.gw -Count 1 -Quiet); server=$true; internet=[bool](Test-Connection 1.1.1.1 -Count 1 -Quiet) } }
 try { Invoke-RestMethod -Uri "$(Base)/api/agent/report" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($R | ConvertTo-Json -Depth 6))) -TimeoutSec 10 | Out-Null } catch {}
