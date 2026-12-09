@@ -45,7 +45,7 @@ WEB = APP_DIR / "web"
 DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
-VERSION = "7.0"
+VERSION = "7.0.1"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
