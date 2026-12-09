@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $B = 'http://127.0.0.1:8080'
-          function J($p, $b) { Invoke-RestMethod "$B$p" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($b | ConvertTo-Json -Depth 5))) -WebSession $global:W }
+          function J($path, $body) { Invoke-RestMethod ("http://127.0.0.1:8080" + $path) -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 5))) -WebSession $global:W }
           Invoke-RestMethod "$B/api/login" -Method Post -ContentType 'application/json' -Body '{"pin":"123456"}' -SessionVariable W | Out-Null; $global:W = $W
           J '/api/setup' @{ url = 'demo' } | Out-Null
           $sv = Invoke-RestMethod "$B/api/server" -WebSession $W
