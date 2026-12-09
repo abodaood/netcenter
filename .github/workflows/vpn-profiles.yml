@@ -1,0 +1,69 @@
+name: Build tested phone VPN profiles
+
+on:
+  workflow_dispatch:
+
+jobs:
+  profiles:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenVPN 3 (same core as OpenVPN Connect on iPhone/Android)
+        run: |
+          sudo mkdir -p /etc/apt/keyrings
+          curl -sSfL https://packages.openvpn.net/packages-repo.gpg | sudo tee /etc/apt/keyrings/openvpn.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/openvpn.asc] https://packages.openvpn.net/openvpn3/debian noble main" | sudo tee /etc/apt/sources.list.d/openvpn3.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq openvpn3 >/dev/null
+          openvpn3 version | head -2
+      - name: Fetch VPN Gate, patch, test each country with OpenVPN 3
+        run: |
+          mkdir -p out
+          python3 - <<'PY'
+          import csv, io, base64, re, json, subprocess, time, urllib.request, os
+          src = open("netcenter.py", encoding="utf-8").read()
+          i = src.index("def vpn_patch"); j = src.index("def vpn_profile")
+          ns = {"re": re}; exec(src[i:j], ns); patch = ns["vpn_patch"]
+          raw = urllib.request.urlopen(urllib.request.Request("http://www.vpngate.net/api/iphone/", headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "ignore")
+          lines = [l for l in raw.splitlines() if l and not l.startswith("*")]; lines[0] = lines[0].lstrip("#")
+          rows = [r for r in csv.DictReader(io.StringIO("\n".join(lines))) if r.get("OpenVPN_ConfigData_Base64")]
+          by = {}
+          for r in rows: by.setdefault(r["CountryShort"], []).append(r)
+          print("servers", len(rows), "countries", sorted(by))
+          base = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=15)); print("runner ip", base["ip"], base["country"])
+          def kill():
+              out = subprocess.run(["openvpn3", "sessions-list"], capture_output=True, text=True).stdout
+              for pth in re.findall(r"/net/openvpn/v3/sessions/\w+", out):
+                  subprocess.run(["openvpn3", "session-manage", "--path", pth, "--disconnect"], capture_output=True)
+          ok = {}
+          for cc, L in sorted(by.items()):
+              L.sort(key=lambda r: -int(r["Speed"] or 0) / (1 + int(r["Ping"] or 300) / 100))
+              for r in L[:4]:
+                  cfg = patch(base64.b64decode(r["OpenVPN_ConfigData_Base64"]).decode("utf-8", "ignore"))
+                  fn = f"out/NetCenter-{cc}-{r['IP'].replace('.', '-')}.ovpn"
+                  open(fn, "w").write(cfg)
+                  try:
+                      p = subprocess.run(["openvpn3", "session-start", "--config", fn], capture_output=True, text=True, input="vpn\nvpn\n", timeout=40)
+                      msg = p.stdout + p.stderr
+                  except subprocess.TimeoutExpired:
+                      msg = "timeout"
+                  conn = "Connected" in msg
+                  ctry, mb = "", 0
+                  if conn:
+                      time.sleep(2)
+                      try:
+                          ctry = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=15)).get("country", "")
+                          t = time.time(); urllib.request.urlopen("https://speed.cloudflare.com/__down?bytes=5000000", timeout=40).read(); mb = round(40 / (time.time() - t), 1)
+                      except Exception:
+                          ctry = ctry or "?"
+                  kill()
+                  if conn and ctry and ctry != base["country"]:
+                      print(f"OK   {cc} {r['IP']} country={ctry} speed={mb}Mbps")
+                      ok[cc] = {"file": os.path.basename(fn), "ip": r["IP"], "country": r["CountryLong"], "mbps": mb}
+                      break
+                  print(f"FAIL {cc} {r['IP']} {msg.strip().splitlines()[-1:] if msg.strip() else ''}")
+                  os.remove(fn)
+          json.dump(ok, open("out/tested.json", "w"), indent=1)
+          print("WORKING COUNTRIES:", len(ok), sorted(ok))
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: vpn-profiles, path: out/ }
