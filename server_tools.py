@@ -23,14 +23,15 @@ SAFE_DB = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,60}$")
 CREATE_NO_WINDOW = 0x08000000
 
 
-def ps(script: str, env: dict | None = None, timeout: int = 120) -> tuple[int, str]:
-    """يشغّل PowerShell. المتغيرات تُمرَّر عبر $env:NC_* فقط."""
+def ps(script: str, env: dict | None = None, timeout: int = 120, strict: bool = True) -> tuple[int, str]:
+    """يشغّل PowerShell. المتغيرات تُمرَّر عبر $env:NC_* فقط.
+    strict: أي خطأ يوقف السكربت فلا يُطبع 'OK' — حتى لا يُعتبر الفشل نجاحاً."""
     e = dict(os.environ)
     for k, v in (env or {}).items():
         e["NC_" + k] = "" if v is None else str(v)
     try:
         p = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script],
+                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + ("$ErrorActionPreference='Stop';" if strict else "") + script],
                            capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=timeout, env=e,
                            creationflags=CREATE_NO_WINDOW)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
@@ -41,7 +42,7 @@ def ps(script: str, env: dict | None = None, timeout: int = 120) -> tuple[int, s
 
 
 def ps_json(script: str, env=None, timeout=60):
-    code, out = ps(script + " | ConvertTo-Json -Depth 4 -Compress", env, timeout)
+    code, out = ps(script + " | ConvertTo-Json -Depth 4 -Compress", env, timeout, strict=False)
     out = out.strip()
     if not out:
         return []
@@ -159,6 +160,7 @@ if ($env:NC_ACCESS -eq 'read') { New-SmbShare -Name $env:NC_NAME -Path $env:NC_P
 else { New-SmbShare -Name $env:NC_NAME -Path $env:NC_PATH -FullAccess $acc -Description 'NetCenter' | Out-Null; $r='Modify' }
 $aclAcc = if($acc -eq 'Everyone'){'*S-1-1-0'}else{$acc}
 icacls $env:NC_PATH /grant ($aclAcc + ':(OI)(CI)' + ($(if($r -eq 'Modify'){'M'}else{'RX'}))) /T /C /Q | Out-Null
+if (-not (Get-SmbShare -Name $env:NC_NAME -ErrorAction SilentlyContinue)) { throw 'لم تُنشأ المشاركة' }
 'OK'""", {"NAME": name, "PATH": path, "ACCESS": access, "ACCOUNT": account})
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
