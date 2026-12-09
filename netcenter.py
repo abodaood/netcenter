@@ -2293,6 +2293,16 @@ def api_vpn_do():
     return jsonify(error="target"), 400
 
 
+def vpn_patch(cfg: str) -> str:
+    """يجعل ملف VPN Gate متوافقاً مع OpenVPN الحديث (OpenVPN Connect على الجوال و2.6 على ويندوز)."""
+    cfg = cfg.replace("\r\n", "\n")
+    cfg = re.sub(r"(?m)^\s*(data-ciphers|data-ciphers-fallback|ncp-ciphers)\b.*$\n?", "", cfg)
+    m = re.search(r"(?m)^\s*cipher\s+(\S+)", cfg)
+    c = m.group(1) if m else "AES-128-CBC"
+    head = f"data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:{c}\ndata-ciphers-fallback {c}\n"
+    return re.sub(r"(?m)^(client\s*)$", "\\1\n" + head.replace("\\", "\\\\"), cfg, count=1) if re.search(r"(?m)^client\s*$", cfg) else head + cfg
+
+
 def vpn_profile(ip):
     g = vpngate_fetch()
     b64 = (g.get("ovpn") or {}).get(ip)
@@ -2311,7 +2321,7 @@ def api_vpn_ovpn():
         b64 = base64.b64encode(f"# VPN Gate demo profile\nclient\ndev tun\nproto tcp\nremote {ip} 443\n".encode()).decode()
     if not b64:
         abort(404)
-    body = base64.b64decode(b64)
+    body = vpn_patch(base64.b64decode(b64).decode("utf-8", "ignore")).encode("utf-8")
     cc = re.sub(r"[^A-Za-z]", "", request.args.get("cc", "VPN"))[:3] or "VPN"
     return Response(body, mimetype="application/x-openvpn-profile",
                     headers={"Content-Disposition": f'attachment; filename="NetCenter-{cc}-{ip.replace(".", "-")}.ovpn"'})
