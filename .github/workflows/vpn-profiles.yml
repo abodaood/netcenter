@@ -3,6 +3,9 @@ name: Build tested phone VPN profiles
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   profiles:
     runs-on: ubuntu-24.04
@@ -68,3 +71,10 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with: { name: vpn-profiles, path: out/ }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vpn-profiles
+          name: VPN profiles (tested)
+          prerelease: true
+          make_latest: false
+          files: out/*
