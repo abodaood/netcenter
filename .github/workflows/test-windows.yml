@@ -81,6 +81,18 @@ jobs:
           if ($f.total -lt 1) { throw 'agent did not report' }
           if (-not (Get-ScheduledTask -TaskName 'NetCenter Agent' -ErrorAction SilentlyContinue)) { throw 'agent task missing' }
 
+      - name: Diagnose printer sharing
+        if: always()
+        shell: powershell
+        run: |
+          Get-Printer | Select-Object Name, Shared, ShareName, PortName, DriverName | Format-Table -AutoSize | Out-String -Width 200
+          Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Printers' -ErrorAction SilentlyContinue | Format-List | Out-String
+          Get-Service Spooler, LanmanServer | Format-Table -AutoSize | Out-String
+          try { Set-Printer -Name 'Library HP' -Shared $true -ShareName 'LibraryHP' -ErrorAction Stop; 'Set-Printer OK' } catch { 'Set-Printer: ' + $_.Exception.Message; 'HResult: ' + $_.Exception.HResult; $_.Exception.InnerException; $_.CategoryInfo | Out-String; $_.FullyQualifiedErrorId }
+          try { $p = Get-CimInstance Win32_Printer -Filter "Name='Library HP'"; $r = Invoke-CimMethod -InputObject $p -MethodName SetPowerState -Arguments @{} -ErrorAction SilentlyContinue } catch {}
+          try { $w = Get-WmiObject Win32_Printer -Filter "Name='Library HP'"; $w.Shared = $true; $w.ShareName = 'LibraryHP'; $x = $w.Put(); 'WMI Put OK' } catch { 'WMI: ' + $_.Exception.Message }
+          Get-Printer -Name 'Library HP' | Select-Object Name, Shared, ShareName
+          (Get-WindowsFeature Print-Services -ErrorAction SilentlyContinue) | Format-Table | Out-String
       - name: Console log
         if: always()
         shell: pwsh
