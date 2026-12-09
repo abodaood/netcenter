@@ -27,7 +27,8 @@ def ps(script: str, env: dict | None = None, timeout: int = 120, strict: bool = 
     """يشغّل PowerShell. المتغيرات تُمرَّر عبر $env:NC_* فقط.
     strict: أي خطأ يوقف السكربت فلا يُطبع 'OK' — حتى لا يُعتبر الفشل نجاحاً."""
     e = dict(os.environ)
-    e.pop("PSModulePath", None)  # مسارات PowerShell 7 الموروثة تمنع Windows PowerShell من تحميل وحداته
+    for _k in [k for k in e if k.upper() == "PSMODULEPATH"]:  # مسارات PowerShell 7 الموروثة تمنع Windows PowerShell من تحميل وحداته
+        e.pop(_k)
     for k, v in (env or {}).items():
         e["NC_" + k] = "" if v is None else str(v)
     try:
@@ -117,7 +118,8 @@ def start_job(title: str, fn, *a) -> str:
 
 def ps_stream(say, script: str, env=None, timeout=3600) -> bool:
     e = dict(os.environ)
-    e.pop("PSModulePath", None)  # مسارات PowerShell 7 الموروثة تمنع Windows PowerShell من تحميل وحداته
+    for _k in [k for k in e if k.upper() == "PSMODULEPATH"]:  # مسارات PowerShell 7 الموروثة تمنع Windows PowerShell من تحميل وحداته
+        e.pop(_k)
     for k, v in (env or {}).items():
         e["NC_" + k] = str(v)
     p = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
