@@ -1012,10 +1012,10 @@ const SUB={
 function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
   const flag=cc=>String.fromCodePoint(...[...cc.toUpperCase()].map(x=>127397+x.charCodeAt(0)));
   openSheet(`<div class="row" style="padding:0 0 6px"><span style="font-size:30px">${flag(c.cc)}</span><div style="flex:1"><h2 style="font-size:17px;margin:0">${esc(c.name)}</h2><div class="muted">${c.count} خادم متاح</div></div></div>
-   <label class="f" for="vS">الخادم</label><select id="vS">${c.servers.map((s,i)=>`<option value="${i}">${s.mbps} Mbps · ${s.ping||'–'} ms · ${s.sessions} مستخدم · ${esc(s.host)}</option>`).join('')}</select>
+   <label class="f" for="vS">الخادم</label><select id="vS" dir="ltr">${c.servers.map((s,i)=>`<option value="${i}">${s.mbps} Mbps · ${s.ping||'–'} ms · ${s.sessions} users · ${esc(s.host)}</option>`).join('')}</select>
    <label class="f">أين يعمل الـ VPN؟</label>
    <div class="tbl">
-    <button class="trow" data-t="pc" ${V.windows?'':'disabled'}><span class="ico">${ic('pc',16)}</span><div class="tc1"><b>هذا الكمبيوتر</b><small>يتصل فوراً — مدمج في ويندوز (L2TP/IPsec)</small></div>${ic('chev',16)}</button>
+    <button class="trow" data-t="pc" ${V.windows?'':'disabled'}><span class="ico">${ic('pc',16)}</span><div class="tc1"><b>هذا الكمبيوتر</b><small>OpenVPN مجاني — يُثبَّت تلقائياً أول مرة (دقيقة)، ثم يتصل خلال ثوانٍ</small></div>${ic('chev',16)}</button>
     <button class="trow" data-t="phone"><span class="ico">${ic('iphone',16)}</span><div class="tc1"><b>الجوال أو أي جهاز</b><small>ملف اتصال لتطبيق OpenVPN Connect المجاني</small></div>${ic('chev',16)}</button>
     <button class="trow" data-t="router" ${V.routerCan?'':'disabled'}><span class="ico">${ic('router',16)}</span><div class="tc1"><b>الراوتر — كل الشبكة <span class="badge a">تجريبي</span></b><small>${V.routerCan?'يُضبط عميل L2TP في الراوتر تلقائياً؛ قد لا تقبله بعض الخوادم':'هذا الراوتر لا يدعم الإعداد التلقائي'}</small></div>${ic('chev',16)}</button>
    </div><div id="vMsg" class="muted" style="margin-top:8px"></div>`,s=>{
@@ -1023,7 +1023,7 @@ function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
    s.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const t=b.dataset.t,m=s.querySelector('#vMsg');
      if(t==='phone'){location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;m.innerHTML='نُزّل الملف. ثبّت تطبيق <b>OpenVPN Connect</b> المجاني (App Store / Google Play) ← افتح الملف به ← اتصال. إن طلب اسم مستخدم وكلمة مرور فكلاهما <b class="num">vpn</b>.';return}
      if(t==='router'&&!(await confirmSheet('تشغيل VPN على الراوتر؟','كل أجهزة الشبكة ستمر عبر خادم '+c.name+'، وقد تنخفض السرعة كثيراً. يمكنك الفصل في أي وقت.','تشغيل')))return;
-     s.querySelectorAll('[data-t]').forEach(x=>x.disabled=true);m.textContent='يتصل… (حتى 30 ثانية)';
+     s.querySelectorAll('[data-t]').forEach(x=>x.disabled=true);m.textContent=t==='pc'?'يتصل… (أول مرة حتى دقيقتين لتثبيت OpenVPN)':'يتصل… (حتى 30 ثانية)';
      try{await api('/api/vpn',{body:{action:'connect',target:t,ip:sv.ip,host:sv.host,country:c.name}});closeSheet();toast('تم الاتصال بـ '+c.name,4000);ISUB.vpn(el)}
      catch(x){m.textContent=x.message+' — جرّب خادماً آخر من القائمة.';s.querySelectorAll('[data-t]').forEach(y=>y.disabled=(y.dataset.t==='router'&&!V.routerCan)||(y.dataset.t==='pc'&&!V.windows))}});
   });
