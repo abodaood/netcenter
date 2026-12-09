@@ -2161,11 +2161,12 @@ def api_shares_map():
 # ============================================================ free VPN (VPN Gate — University of Tsukuba public relay servers)
 VPNGATE_URL = "http://www.vpngate.net/api/iphone/"
 S.vpngate = {"t": 0, "servers": [], "err": ""}
+CFG.setdefault("vpn_fav", ["SA", "EG", "IS", "TH"])  # الدول المفضلة تظهر أولاً دائماً
 S.vpn_state = load_json(DATA / "vpn.json", {"target": "", "country": "", "host": "", "ip": ""})
 AR_COUNTRY = {"JP": "اليابان", "KR": "كوريا الجنوبية", "US": "أمريكا", "TH": "تايلاند", "VN": "فيتنام", "RU": "روسيا", "DE": "ألمانيا", "GB": "بريطانيا",
               "FR": "فرنسا", "NL": "هولندا", "CA": "كندا", "SG": "سنغافورة", "ID": "إندونيسيا", "IN": "الهند", "TW": "تايوان", "HK": "هونغ كونغ",
               "UA": "أوكرانيا", "PL": "بولندا", "RO": "رومانيا", "TR": "تركيا", "AE": "الإمارات", "SA": "السعودية", "EG": "مصر", "BR": "البرازيل",
-              "AU": "أستراليا", "ES": "إسبانيا", "IT": "إيطاليا", "SE": "السويد", "CH": "سويسرا", "CN": "الصين", "PH": "الفلبين", "MY": "ماليزيا",
+              "AU": "أستراليا", "IS": "آيسلندا", "BG": "بلغاريا", "HR": "كرواتيا", "LV": "لاتفيا", "MD": "مولدوفا", "BR": "البرازيل", "JO": "الأردن", "KW": "الكويت", "QA": "قطر", "BH": "البحرين", "OM": "عُمان", "MA": "المغرب", "ES": "إسبانيا", "IT": "إيطاليا", "SE": "السويد", "CH": "سويسرا", "CN": "الصين", "PH": "الفلبين", "MY": "ماليزيا",
               "KZ": "كازاخستان", "MX": "المكسيك", "AR": "الأرجنتين", "CL": "تشيلي", "FI": "فنلندا", "NO": "النرويج", "AT": "النمسا", "CZ": "التشيك"}
 
 
@@ -2174,7 +2175,7 @@ def vpngate_demo():
     for i, (cc, name, ping, mbps, ses) in enumerate([("JP", "Japan", 128, 412, 31), ("JP", "Japan", 140, 96, 12), ("KR", "Korea Republic of", 110, 286, 44),
                                                      ("US", "United States", 210, 155, 9), ("DE", "Germany", 95, 88, 5), ("TH", "Thailand", 120, 64, 18),
                                                      ("GB", "United Kingdom", 104, 120, 3), ("SG", "Singapore", 88, 205, 22), ("NL", "Netherlands", 99, 140, 7),
-                                                     ("CA", "Canada", 230, 72, 2), ("TR", "Turkey", 70, 45, 4), ("FR", "France", 101, 60, 2)]):
+                                                     ("CA", "Canada", 230, 72, 2), ("TR", "Turkey", 70, 45, 4), ("FR", "France", 101, 60, 2), ("EG", "Egypt", 45, 30, 3), ("IS", "Iceland", 140, 55, 1)]):
         rows.append({"host": f"public-vpn-{100 + i}", "ip": f"219.100.37.{40 + i}", "score": 900000 - i * 40000, "ping": ping, "mbps": mbps, "cc": cc,
                      "country": name, "sessions": ses, "uptime_h": 30 + i * 11, "log": "2weeks", "ovpn": True})
     return rows
@@ -2231,6 +2232,11 @@ def api_vpn():
         countries.append({"cc": cc, "name": AR_COUNTRY.get(cc, L[0]["country"]), "en": L[0]["country"], "count": len(L),
                           "best": L[0], "servers": L[:6]})
     countries.sort(key=lambda c: -(c["best"]["mbps"] or 0))
+    fav = [str(c).upper() for c in CFG.get("vpn_fav", [])]
+    have = {c["cc"] for c in countries}
+    favorites = [next(c for c in countries if c["cc"] == cc) if cc in have else
+                 {"cc": cc, "name": AR_COUNTRY.get(cc, cc), "en": cc, "count": 0, "best": None, "servers": [], "unavailable": True} for cc in fav]
+    countries = [c for c in countries if c["cc"] not in fav]
     pc = {}
     try:
         pc = SRV.vpn_status()
@@ -2239,7 +2245,7 @@ def api_vpn():
     rt = None
     if S.router is not None and getattr(S.router, "caps", {}).get("vpn"):
         rt = safe(lambda: S.router.vpn_get(), None)
-    return jsonify(countries=countries, err=g.get("err", ""), updated=g["t"], state=S.vpn_state, pc=pc, router=rt,
+    return jsonify(countries=countries, favorites=favorites, err=g.get("err", ""), updated=g["t"], state=S.vpn_state, pc=pc, router=rt,
                    routerCan=bool(getattr(S.router, "caps", {}).get("vpn")), windows=SV.IS_WIN or CFG.get("router_url") == "demo")
 
 
@@ -2310,6 +2316,34 @@ def vpn_profile(ip):
     if not b64:
         raise RuntimeError("لا يوجد ملف OpenVPN لهذا الخادم — حدّث القائمة")
     return base64.b64decode(b64).decode("utf-8", "ignore")
+
+
+@app.post("/api/vpn/fav")
+@admin_required
+def api_vpn_fav():
+    L = [re.sub(r"[^A-Z]", "", str(c).upper())[:2] for c in (request.json or {}).get("list", [])]
+    CFG["vpn_fav"] = [c for c in dict.fromkeys(L) if len(c) == 2][:12]
+    save_json(CFG_FILE, CFG)
+    return jsonify(ok=True, fav=CFG["vpn_fav"])
+
+
+def vpn_watch():
+    """كل 15 دقيقة: يحدّث القائمة وينبّه عندما تصبح دولة مفضلة متاحة."""
+    seen = set()
+    while True:
+        time.sleep(900)
+        try:
+            g = vpngate_fetch(force=True)
+            now = {s["cc"] for s in g["servers"]}
+            for cc in CFG.get("vpn_fav", []):
+                if cc in now and cc not in seen:
+                    log(f"VPN: أصبح خادم {AR_COUNTRY.get(cc, cc)} متاحاً الآن")
+            seen = now & set(CFG.get("vpn_fav", []))
+        except Exception:
+            pass
+
+
+threading.Thread(target=vpn_watch, daemon=True).start()
 
 
 @app.get("/api/vpn/ovpn")

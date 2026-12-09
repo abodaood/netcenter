@@ -730,14 +730,19 @@ const ISUB={
   const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
   const on=!!st.target;const tgt={pc:'هذا الكمبيوتر',router:'الراوتر (كل الشبكة)'}[st.target]||'';
   el.innerHTML=`<div class="card"><h2>${ic('lock',18)} VPN مجاني <span class="r"><button class="btn sm ghost" id="vR">تحديث القائمة</button></span></h2>
-    ${on?`<div class="alertc g" style="display:flex;gap:10px;align-items:center"><span style="font-size:24px">${flag((V.countries.find(c=>c.servers.some(s=>s.ip===st.ip))||{}).cc)}</span><div style="flex:1"><b>متصل: ${esc(st.country)}</b><div class="muted">${esc(tgt)} · <span class="num">${esc(st.ip)}</span></div></div><button class="btn sm red" id="vOff">فصل</button></div>`
+    ${on?`<div class="alertc g" style="display:flex;gap:10px;align-items:center"><span style="font-size:24px">${flag((V.countries.concat((V.favorites||[]).filter(f=>!f.unavailable)).find(c=>c.servers.some(s=>s.ip===st.ip))||{}).cc)}</span><div style="flex:1"><b>متصل: ${esc(st.country)}</b><div class="muted">${esc(tgt)} · <span class="num">${esc(st.ip)}</span></div></div><button class="btn sm red" id="vOff">فصل</button></div>`
        :`<p class="muted" style="margin:0">اختر دولة واضغطها للاتصال. الخوادم من مشروع <b>VPN Gate</b> المجاني (جامعة تسوكوبا). الأسرع في الأعلى.</p>`}
     ${V.err?`<div class="alertc r" style="margin-top:8px">${esc(V.err)}</div>`:''}</div>
+   <div class="card" style="padding:6px"><h2 style="margin:8px 8px 4px">${ic('check',18)} الدول المفضلة</h2><div class="tbl" id="vF"></div>
+    <p class="muted" style="margin:4px 8px 8px">غير المتاح يُفحص تلقائياً كل 15 دقيقة ويظهر تنبيه عند توفره.</p></div>
    <div class="card" style="padding:6px"><div class="search" style="margin:6px"><input id="vQ" placeholder="ابحث عن دولة" aria-label="ابحث عن دولة"></div><div class="tbl" id="vL"></div></div>
    <div class="alertc a" style="font-size:13px">الخوادم يشغّلها متطوعون: سرعتها متغيرة، وتحتفظ بسجلات. لا تستخدمها لكلمات المرور أو الحسابات البنكية. وتأكد أن استخدامها مسموح في سياسة المدرسة.</div>`;
   const draw=q=>{$('#vL').innerHTML=V.countries.filter(c=>!q||c.name.includes(q)||c.en.toLowerCase().includes(q.toLowerCase())).map(c=>`<button class="trow" data-cc="${esc(c.cc)}"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span>
     <div class="tc1"><b>${esc(c.name)}</b><small>${c.count} خادم · زمن ${c.best.ping||'–'} ms</small></div><div class="tc2"><span class="badge ${c.best.mbps>=100?'g':c.best.mbps>=30?'b':'a'} num">${c.best.mbps} Mbps</span></div>${ic('chev',16)}</button>`).join('')||'<p class="muted" style="padding:10px">لا توجد خوادم الآن — اضغط «تحديث القائمة».</p>';
    $('#vL').querySelectorAll('[data-cc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.countries.find(c=>c.cc===b.dataset.cc),el))};
+  $('#vF').innerHTML=(V.favorites||[]).map(c=>c.unavailable?`<div class="trow static" style="opacity:.6"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span><div class="tc1"><b>${esc(c.name)}</b><small>لا يوجد خادم مجاني متاح الآن</small></div><span class="badge">غير متاح</span></div>`
+    :`<button class="trow" data-fc="${esc(c.cc)}"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span><div class="tc1"><b>${esc(c.name)}</b><small>${c.count} خادم · زمن ${c.best.ping||'–'} ms</small></div><div class="tc2"><span class="badge g num">${c.best.mbps} Mbps</span></div>${ic('chev',16)}</button>`).join('');
+  $('#vF').querySelectorAll('[data-fc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.favorites.find(c=>c.cc===b.dataset.fc),el));
   draw('');$('#vQ').oninput=e=>draw(e.target.value.trim());
   $('#vR').onclick=async e=>{e.currentTarget.disabled=true;await api('/api/vpn?refresh=1');ISUB.vpn(el)};
   const off=$('#vOff');if(off)off.onclick=async()=>{off.disabled=true;try{await api('/api/vpn',{body:{action:'disconnect',target:st.target}});toast('تم الفصل');ISUB.vpn(el)}catch(x){toast(x.message);off.disabled=false}};
