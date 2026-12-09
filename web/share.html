@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ملفات الشبكة</title>
+<meta name="theme-color" content="#0f9d7a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ملفات الشبكة">
+<link rel="apple-touch-icon" href="/web/icon-share-180.png">
+<link href="/web/fonts/fonts.css" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f4,#0d1216);--card:light-dark(#fff,#161d23);--card2:light-dark(#f5f7f9,#1d262e);--ink:light-dark(#10151c,#e9eef2);--mute:light-dark(#5b6672,#93a0ac);--line:light-dark(#dde3e8,#26313a);--acc:#0f9d7a;--acc2:light-dark(#d9f3eb,#123a30);--red:#e5484d;--sh:0 1px 2px rgba(0,0,0,.05),0 6px 20px rgba(16,21,28,.06)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Plex Arabic","IBM Plex Sans Arabic",-apple-system,"Segoe UI",Tahoma,sans-serif}
+button,input,select{font:inherit;color:inherit}
+.wrap{max-width:860px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 110px)}
+header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.lg{width:46px;height:46px;border-radius:15px;background:var(--acc);display:grid;place-items:center;color:#fff;flex:none}
+h1{font-size:24px;margin:0;line-height:1.2}.mute{color:var(--mute);font-size:14px}
+.crumbs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 12px;font-size:15px}
+.crumbs button{border:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px 11px;cursor:pointer}
+.drop{border:2px dashed var(--line);border-radius:22px;padding:22px;text-align:center;background:var(--card);margin-bottom:14px;cursor:pointer;transition:all .2s}
+.drop.on{border-color:var(--acc);background:var(--acc2)}
+.drop b{display:block;font-size:17px}
+.list{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--sh);overflow:hidden}
+.it{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}.it:last-child{border:0}
+.fi{width:44px;height:44px;border-radius:13px;background:var(--card2);display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;color:var(--mute);overflow:hidden}
+.fi.dir{background:var(--acc2);color:var(--acc)}.fi img{width:100%;height:100%;object-fit:cover}
+.nm{flex:1;min-width:0}.nm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;cursor:pointer}
+.nm span{font-size:13px;color:var(--mute)}
+.ib{width:42px;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center;cursor:pointer;flex:none;color:inherit;text-decoration:none}
+.ib.red{color:var(--red)}
+.btn{border:0;border-radius:14px;min-height:46px;padding:10px 18px;font-weight:600;cursor:pointer;background:var(--acc);color:#fff}
+.btn.soft{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 16px calc(env(safe-area-inset-bottom) + 10px);display:flex;gap:8px;justify-content:center}
+.bar .btn{flex:1;max-width:260px}
+.up{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 84px);background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 16px;display:none;max-width:500px;margin:0 auto}
+.up i{display:block;height:6px;border-radius:6px;background:var(--acc);margin-top:8px;width:0;transition:width .2s}
+.empty{text-align:center;padding:40px 16px;color:var(--mute)}
+.lock{max-width:340px;margin:18vh auto 0;text-align:center}
+input{width:100%;min-height:50px;border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:10px 14px;font-size:18px;text-align:center;letter-spacing:4px}
+.scrim{position:fixed;inset:0;background:rgba(10,14,18,.45);z-index:9;display:none}.scrim.on{display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-radius:24px 24px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);display:none;max-width:560px;margin:0 auto}.sheet.on{display:block}
+select{width:100%;min-height:48px;border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:8px 12px}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 6px}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:14px;opacity:0;transition:opacity .25s;z-index:20;pointer-events:none;max-width:calc(100vw - 32px)}.toast.on{opacity:1}
+.btn:focus-visible,.ib:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap" id="root"></div>
+<div class="up" id="up"><span id="upT"></span><i id="upP"></i></div>
+<div class="scrim" id="scrim"></div><div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" multiple hidden>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=b=>{if(b==null)return'';return '<bdi dir="ltr">'+fmt0(b)+'</bdi>'};
+const fmt0=b=>{const u=['B','KB','MB','GB'];let i=0;while(b>=1024&&i<3){b/=1024;i++}return (i?b.toFixed(b<10?1:0):b)+' '+u[i]};
+const IMG=/\.(png|jpe?g|gif|webp|heic|bmp)$/i, PRINTABLE=/\.(pdf|png|jpe?g|gif|bmp|txt|docx?|xlsx?|pptx?)$/i;
+let cur='',info=null,printers=null;
+function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),ms)}
+const qs=p=>encodeURIComponent(p);
+const FURL=(p,dl)=>window.__FILEURL?window.__FILEURL(p):'/api/share/file?path='+qs(p)+(dl?'&dl=1':'');
+const join=(a,b)=>a?a+'/'+b:b;
+
+async function load(path=cur){
+  const r=await fetch('/api/share/list?path='+qs(path),{credentials:'same-origin'});
+  if(r.status===401){return lockView()}
+  if(!r.ok){toast('تعذّر فتح المجلد');return}
+  info=await r.json();cur=info.path;draw();
+}
+function lockView(){
+  $('#root').innerHTML=`<div class="lock"><div class="lg" style="margin:0 auto 14px;width:64px;height:64px;border-radius:20px">${svgFolder(30)}</div><h1>ملفات الشبكة</h1><p class="mute">أدخل رمز صفحة الملفات</p>
+   <input id="pin" type="password" inputmode="numeric" autocomplete="off"><button class="btn" id="go" style="width:100%;margin-top:12px">دخول</button></div>`;
+  const go=async()=>{const r=await fetch('/api/share/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value}),credentials:'same-origin'});
+    if(r.ok)load('');else toast('الرمز غير صحيح')};
+  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};$('#pin').focus();
+}
+const svgFolder=(s=24)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+const svg=(p,s=20)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const ICD=svg('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>'),ICP=svg('<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><rect x="7" y="14" width="10" height="7"/>'),ICX=svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>');
+function draw(){
+  const parts=cur?cur.split('/'):[];
+  const crumbs=`<button data-p="">الملفات</button>`+parts.map((p,i)=>` / <button data-p="${esc(parts.slice(0,i+1).join('/'))}">${esc(p)}</button>`).join('');
+  const items=info.items.map(it=>{
+    const p=join(cur,it.name),ext=(it.name.split('.').pop()||'').slice(0,4).toUpperCase();
+    const fu=FURL(p);const thumb=it.dir?`<div class="fi dir">${svgFolder()}</div>`:IMG.test(it.name)&&it.size<15e6&&fu!=='#'?`<div class="fi"><img loading="lazy" src="${FURL(p)}" alt=""></div>`:`<div class="fi">${esc(ext)}</div>`;
+    return `<div class="it">${thumb}<div class="nm"><b data-open="${esc(p)}" data-dir="${it.dir?1:0}">${esc(it.name)}</b><span>${it.dir?'مجلد':fmt(it.size)} · ${new Date(it.mtime*1000).toLocaleDateString('ar-SA-u-nu-latn',{day:'numeric',month:'short'})}</span></div>
+      ${it.dir?'':`<a class="ib" href="${FURL(p,1)}" download="${esc(it.name)}" aria-label="تنزيل">${ICD}</a>${PRINTABLE.test(it.name)?`<button class="ib" data-print="${esc(p)}" aria-label="طباعة">${ICP}</button>`:''}`}
+      ${info.admin?`<button class="ib red" data-del="${esc(p)}" aria-label="حذف">${ICX}</button>`:''}</div>`}).join('');
+  $('#root').innerHTML=`
+   <header><div class="lg">${svgFolder(24)}</div><div style="flex:1"><h1>ملفات الشبكة</h1><div class="mute">متاحة لكل الأجهزة على الشبكة · ${fmt(info.free)} مساحة متاحة</div></div></header>
+   <div class="crumbs" id="crumbs">${crumbs}</div>
+   ${info.upload?`<div class="drop" id="drop"><b>اسحب الملفات هنا أو اضغط للرفع</b><span class="mute">صور، مستندات، أي نوع — من الآيفون أو الكمبيوتر</span></div>`:''}
+   <div class="list">${items||'<div class="empty">المجلد فارغ</div>'}</div>`;
+  document.querySelector('.bar')?.remove();
+  document.body.insertAdjacentHTML('beforeend',`<div class="bar">${info.upload?`<button class="btn" id="bUp">رفع ملفات</button><button class="btn soft" id="bDir">مجلد جديد</button>`:''}<button class="btn soft" id="bPrint">طباعة ملف</button></div>`);
+  $('#crumbs').onclick=e=>{const b=e.target.closest('button');if(b)load(b.dataset.p)};
+  $('#root').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{b.dataset.dir==='1'?load(b.dataset.open):window.open(FURL(b.dataset.open),'_blank')});
+  $('#root').querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>printSheet({path:b.dataset.print,name:b.dataset.print.split('/').pop()}));
+  $('#root').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm('حذف «'+b.dataset.del.split('/').pop()+'»؟'))return;
+    const r=await fetch('/api/share/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:b.dataset.del}),credentials:'same-origin'});r.ok?(toast('تم الحذف'),load()):toast('تعذّر الحذف')});
+  if(info.upload){
+    const d=$('#drop');d.onclick=()=>$('#fileIn').click();$('#bUp').onclick=()=>$('#fileIn').click();
+    ['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('on')}));
+    ['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('on')}));
+    d.addEventListener('drop',e=>upload(e.dataTransfer.files));
+    $('#bDir').onclick=async()=>{const n=prompt('اسم المجلد الجديد');if(!n)return;const r=await fetch('/api/share/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:cur,name:n}),credentials:'same-origin'});r.ok?load():toast('تعذّر الإنشاء')};
+  }
+  $('#bPrint').onclick=()=>printSheet(null);
+}
+$('#fileIn').onchange=e=>{upload(e.target.files);e.target.value=''};
+function upload(files){
+  if(!files||!files.length)return;if(window.__DEMO_UPLOAD){window.__DEMO_UPLOAD(files,cur).then(()=>{toast('تم رفع '+files.length+' ملف ✓');load()});return}const fd=new FormData();fd.append('path',cur);let total=0;
+  for(const f of files){fd.append('files',f);total+=f.size}
+  const x=new XMLHttpRequest();x.open('POST','/api/share/upload');x.withCredentials=true;
+  $('#up').style.display='block';$('#upT').textContent=`يرفع ${files.length} ملف (${fmt0(total)})…`;$('#upP').style.width='0';
+  x.upload.onprogress=e=>{if(e.lengthComputable)$('#upP').style.width=(e.loaded/e.total*100)+'%'};
+  x.onload=()=>{$('#up').style.display='none';if(x.status===200){toast('تم رفع '+files.length+' ملف ✓');load()}else toast('تعذّر الرفع')};
+  x.onerror=()=>{$('#up').style.display='none';toast('انقطع الاتصال أثناء الرفع')};x.send(fd);
+}
+async function printSheet(target){
+  if(!printers){try{printers=(await (await fetch('/api/printers',{credentials:'same-origin'})).json()).printers||[]}catch(e){printers=[]}}
+  const sh=$('#sheet');
+  sh.innerHTML=`<h1 style="font-size:20px">${target?'طباعة «'+esc(target.name)+'»':'طباعة ملف من جهازك'}</h1>
+   <p class="mute" style="margin:6px 0 0">يُطبع على طابعة الكمبيوتر الرئيسي — لا تحتاج تعريفاً على جهازك.</p>
+   ${printers.length?`<label for="pp">الطابعة</label><select id="pp">${printers.map(p=>`<option value="${esc(p.name)}" ${p.default?'selected':''}>${esc(p.name)}${p.offline?' (غير متصلة)':''}</option>`).join('')}</select>`:'<p style="color:var(--red)">لا توجد طابعة مثبتة على الكمبيوتر الرئيسي.</p>'}
+   <label for="pc">عدد النسخ</label><select id="pc">${[1,2,3,4,5,10].map(n=>`<option>${n}</option>`).join('')}</select>
+   ${target?'':'<label for="pf">الملف (PDF أو صورة أو مستند)</label><input type="file" id="pf" accept=".pdf,.png,.jpg,.jpeg,.gif,.bmp,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx" style="font-size:15px;letter-spacing:0;text-align:right">'}
+   <div style="display:flex;gap:8px;margin-top:16px"><button class="btn" id="pGo" style="flex:1" ${printers.length?'':'disabled'}>طباعة</button><button class="btn soft" id="pX" style="flex:1">إلغاء</button></div>`;
+  $('#scrim').classList.add('on');sh.classList.add('on');
+  const close=()=>{$('#scrim').classList.remove('on');sh.classList.remove('on')};$('#pX').onclick=close;$('#scrim').onclick=close;
+  $('#pGo').onclick=async()=>{const fd=new FormData();fd.append('printer',$('#pp')?.value||'');fd.append('copies',$('#pc').value);
+    if(target)fd.append('path',target.path);else{const f=$('#pf').files[0];if(!f)return toast('اختر ملفاً');fd.append('file',f)}
+    $('#pGo').disabled=true;$('#pGo').textContent='يرسل للطابعة…';
+    const r=await fetch('/api/print',{method:'POST',body:fd,credentials:'same-origin'});let j={};try{j=await r.json()}catch(e){}
+    close();toast(r.ok?'أُرسل للطابعة ✓':(j.message||'تعذّرت الطباعة'),r.ok?2600:6000)};
+}
+load('');
+}
+</script>
+</body>
+</html>

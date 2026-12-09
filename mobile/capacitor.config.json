@@ -1,0 +1,8 @@
+{
+  "appId": "com.netcenter.app",
+  "appName": "مركز الشبكة",
+  "webDir": "www",
+  "server": { "androidScheme": "http", "cleartext": true, "allowNavigation": ["*"] },
+  "android": { "allowMixedContent": true, "appendUserAgent": "NetCenterApp/6.0", "backgroundColor": "#0d1110" },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

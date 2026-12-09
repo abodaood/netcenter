@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ربط الجهاز بالشبكة</title>
+<meta name="theme-color" content="#0f9d7a">
+<link href="/web/fonts/fonts.css" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f4,#0d1216);--card:light-dark(#fff,#161d23);--ink:light-dark(#10151c,#e9eef2);--mute:light-dark(#5b6672,#93a0ac);--line:light-dark(#dde3e8,#26313a);--acc:#0f9d7a;--acc2:light-dark(#d9f3eb,#123a30)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Plex Arabic","IBM Plex Sans Arabic",-apple-system,"Segoe UI",Tahoma,sans-serif}
+.w{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) 18px 40px}
+.lg{width:70px;height:70px;border-radius:22px;background:var(--acc);display:grid;place-items:center;color:#fff;margin-bottom:16px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px}.m{color:var(--mute)}
+.c{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;margin-top:16px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;border-radius:16px;background:var(--acc);color:#fff;font-weight:700;font-size:18px;text-decoration:none;margin-top:12px}
+ol{padding-inline-start:1.3em;margin:8px 0 0}li{margin-bottom:8px}
+code{direction:ltr;unicode-bidi:isolate;background:var(--acc2);color:var(--acc);border-radius:7px;padding:1px 7px;font-size:15px}
+.os{display:none}.os.on{display:block}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="lg"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.5"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg></div>
+  <h1>ربط هذا الجهاز بالشبكة</h1>
+  <p class="m">من مركز الشبكة: ضمّ الجهاز لمجموعة العمل، وتوصيل الطابعات والمجلدات المشتركة.</p>
+
+  <div class="c os" id="win">
+    <b>ويندوز — ضغطة واحدة</b>
+    <a class="btn" id="dl" href="#">تنزيل ملف الربط</a>
+    <ol class="m">
+      <li>افتح الملف الذي نزل <code>NetCenter-Join.bat</code>.</li>
+      <li>إن ظهر تحذير «Windows protected your PC» اضغط «More info» ثم «Run anyway».</li>
+      <li>وافق على طلب صلاحية المسؤول — يكمل وحده خلال دقيقة ويرسل تقريراً لمركز الشبكة.</li>
+      <li>إن طُلب، أعد تشغيل الجهاز لإكمال الانضمام لمجموعة العمل.</li>
+    </ol>
+  </div>
+  <div class="c os" id="mac">
+    <b>ماك</b>
+    <ol class="m"><li>من Finder اضغط <code>⌘K</code>.</li><li>اكتب <code id="smb"></code> ثم «اتصال».</li><li>للطباعة: إعدادات النظام ← الطابعات ← «+».</li></ol>
+  </div>
+  <div class="c os" id="mobile">
+    <b>جوال أو تابلت</b>
+    <p class="m" style="margin:8px 0 0">لا يحتاج ربطاً: يكفي الاتصال بشبكة الواي فاي. للملفات والطباعة افتح صفحة الملفات:</p>
+    <a class="btn" id="share" href="/share">صفحة الملفات والطباعة</a>
+  </div>
+</div>
+<script>
+{
+const ua=navigator.userAgent,t=new URLSearchParams(location.search).get('t')||'';
+const os=/iPhone|iPad|iPod|Android/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'mobile':/Mac/i.test(ua)?'mac':'win';
+document.getElementById(os).classList.add('on');
+if(os!=='win')document.getElementById('win').classList.add('on');
+document.getElementById('dl').href='/api/agent/script?t='+encodeURIComponent(t);
+document.getElementById('smb').textContent='smb://'+location.hostname;
+}
+</script>
+</body>
+</html>

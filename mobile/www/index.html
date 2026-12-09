@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1110">
+<title>مركز الشبكة</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{--bg:#0d1110;--card:#151b19;--card2:#1b2320;--line:#26302c;--tx:#eef3f1;--mu:#93a39d;--acc:#1fc79a;--gold:#d9b46a;--red:#ef6461}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#173a30 0,transparent 60%),var(--bg);color:var(--tx);font:16px/1.6 'Plex Arabic',system-ui,sans-serif;min-height:100vh;
+ padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}.top img{width:48px;height:48px;border-radius:14px}
+h1{font-size:22px;margin:0}h1 small{display:block;font-size:13px;color:var(--gold);font-weight:500}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.muted{color:var(--mu);font-size:14px}
+.srv{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--card2);border:1px solid var(--line);margin-top:8px;width:100%;color:inherit;font:inherit;text-align:inherit}
+.srv .d{width:10px;height:10px;border-radius:50%;background:var(--mu);flex:none}.srv .d.on{background:var(--acc);box-shadow:0 0 0 4px #1fc79a22}
+.srv b{display:block}.srv span{font-size:13px;color:var(--mu);direction:ltr;display:block;text-align:right}
+.srv .x{margin-inline-start:auto;background:none;border:0;color:var(--mu);font-size:20px;padding:4px 8px}
+.btn{border:0;border-radius:14px;padding:13px 16px;font:600 15px 'Plex Arabic',system-ui;color:#04140f;background:var(--acc);width:100%;margin-top:10px}
+.btn.soft{background:var(--card2);color:var(--tx);border:1px solid var(--line)}.btn.gold{background:var(--gold)}
+.btn:disabled{opacity:.55}
+input{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#0f1513;color:var(--tx);font:15px system-ui;direction:ltr}
+input:focus{outline:2px solid var(--acc);border-color:transparent}
+.bar{height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.row{display:flex;gap:8px}.row .btn{flex:1}
+.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:#1fc79a1f;color:var(--acc)}
+.foot{text-align:center;color:var(--mu);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="top"><img src="icon.png" alt=""><h1>مركز الشبكة<small>إدارة الشبكة والراوتر من جوالك</small></h1></div>
+
+<div class="card">
+ <h2>خوادم مركز الشبكة</h2>
+ <div class="muted" id="hint">الخادم هو برنامج مركز الشبكة على كمبيوتر الشبكة. ابحث عنه تلقائياً أو أضف رابطه.</div>
+ <div id="list"></div>
+ <button class="btn" id="scan">البحث في هذه الشبكة</button>
+ <div class="bar" id="bar" hidden><i></i></div>
+ <div class="muted" id="scanMsg" style="margin-top:6px"></div>
+</div>
+
+<div class="card">
+ <h2>إضافة برابط</h2>
+ <div class="muted" style="margin-bottom:8px">عنوان الكمبيوتر في الشبكة، أو الرابط الثابت للوصول من أي مكان.</div>
+ <input id="url" placeholder="192.168.8.100:8080  أو  xxxx.ngrok-free.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+ <button class="btn soft" id="add">إضافة وفتح</button>
+</div>
+
+<div class="card">
+ <h2>صفحة إدارة الراوتر</h2>
+ <div class="muted">يفتح لوحة الراوتر الأصلية لأي شبكة متصل بها الجوال (هواوي، ميكروتك، TP-Link، ZTE، STC، موبايلي، زين…) لتسجّل الدخول بحساب المدير وتتحكم بكل إعداداته.</div>
+ <div class="row"><button class="btn gold" id="router">اكتشاف وفتح الراوتر</button></div>
+ <div class="muted" id="rMsg" style="margin-top:6px"></div>
+</div>
+
+<div class="foot">NetCenter 6.0</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const KEY='nc.servers';
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const save=l=>{try{localStorage.setItem(KEY,JSON.stringify(l))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const H=()=>window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.CapacitorHttp;
+
+async function get(url,ms=900){
+  const h=H();
+  if(h){const r=await h.get({url,connectTimeout:ms,readTimeout:ms+600,responseType:'text'});return{status:r.status,text:typeof r.data==='string'?r.data:JSON.stringify(r.data)}}
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(url,{signal:c.signal,cache:'no-store'});return{status:r.status,text:await r.text()}}finally{clearTimeout(t)}
+}
+function norm(u){u=String(u||'').trim();if(!u)return'';if(!/^https?:\/\//i.test(u)){const host=u.split('/')[0];u=(/\.(ngrok-free\.(app|dev)|ngrok\.(app|io)|trycloudflare\.com)$/i.test(host)||/[a-z]{2,}$/i.test(host)&&!/:\d+$/.test(host)?'https://':'http://')+u}
+  try{const x=new URL(u);if(x.protocol==='http:'&&!x.port&&/^\d+\.\d+\.\d+\.\d+$/.test(x.hostname))x.port='8080';return x.origin}catch(e){return''}}
+async function probe(origin,ms=1200){try{const r=await get(origin+'/api/state',ms);const j=JSON.parse(r.text);if(j&&(j.app==='netcenter'||'pin_set' in j))return j}catch(e){}return null}
+
+function render(){
+  const L=load();
+  $('#list').innerHTML=L.map((s,i)=>`<button class="srv" data-i="${i}"><span class="d" id="d${i}"></span><div><b>${esc(s.name||'مركز الشبكة')}</b><span>${esc(s.url)}</span></div><span class="x" data-del="${i}" role="button" aria-label="حذف">×</span></button>`).join('');
+  $('#hint').hidden=!!L.length;
+  L.forEach((s,i)=>probe(s.url,1500).then(j=>{const d=$('#d'+i);if(d&&j)d.classList.add('on')}));
+}
+function open(url){const L=load();const i=L.findIndex(s=>s.url===url);if(i>0){L.unshift(L.splice(i,1)[0]);save(L)}try{localStorage.setItem('nc.last',url)}catch(e){}location.href=url+'/'}
+function upsert(url,name){const L=load().filter(s=>s.url!==url);L.unshift({url,name});save(L.slice(0,12));render()}
+
+$('#list').onclick=e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const L=load();L.splice(+d.dataset.del,1);save(L);render();return}
+  const b=e.target.closest('[data-i]');if(b)open(load()[+b.dataset.i].url)};
+
+$('#add').onclick=async()=>{const u=norm($('#url').value);if(!u){$('#url').focus();return}const b=$('#add');b.disabled=true;b.textContent='يتحقق…';
+  const j=await probe(u,4000);b.disabled=false;b.textContent='إضافة وفتح';
+  if(!j){$('#url').setCustomValidity('');alertBox('لم يستجب مركز الشبكة على هذا العنوان. تأكد أن البرنامج يعمل وأن الجوال على نفس الشبكة (أو أن الرابط الثابت مشغّل).');return}
+  upsert(u,j.host||'مركز الشبكة');open(u)};
+function alertBox(m){$('#scanMsg').textContent=m}
+
+const GWS=['192.168.8.1','192.168.1.1','192.168.0.1','192.168.100.1','192.168.88.1','10.0.0.1','192.168.2.1','192.168.10.1','192.168.31.1','192.168.3.1','172.16.0.1','10.1.1.1','192.168.15.1','192.168.68.1','192.168.43.1','10.10.10.1'];
+async function findGateway(){
+  const hits=await Promise.all(GWS.map(ip=>get('http://'+ip+'/',800).then(()=>ip,()=>null)));
+  return hits.filter(Boolean);
+}
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}}))}
+
+$('#scan').onclick=async()=>{
+  const b=$('#scan');b.disabled=true;$('#bar').hidden=false;const bar=$('#bar i');bar.style.width='4%';alertBox('يحدد الشبكة…');
+  const gws=await findGateway();
+  if(!gws.length){alertBox('لم أجد راوتراً. تأكد أن الجوال متصل بالواي فاي، ثم أضف العنوان يدوياً.');b.disabled=false;$('#bar').hidden=true;return}
+  const found=[];let done=0;const nets=[...new Set(gws.map(g=>g.split('.').slice(0,3).join('.')))];
+  const ips=[];nets.forEach(n=>{for(let h=2;h<255;h++)ips.push(n+'.'+h)});
+  alertBox('يبحث في '+nets.map(n=>n+'.x').join('، ')+' …');
+  await pool(ips,48,async ip=>{const o='http://'+ip+':8080';const j=await probe(o,700);done++;bar.style.width=(4+done/ips.length*96)+'%';if(j){found.push(o);upsert(o,j.host||'مركز الشبكة')}});
+  b.disabled=false;setTimeout(()=>$('#bar').hidden=true,400);
+  alertBox(found.length?('وُجد '+found.length+' — اضغط عليه للفتح'):'لم يُعثر على مركز الشبكة. شغّل البرنامج على الكمبيوتر واسمح له في الجدار الناري، أو أضف العنوان يدوياً.');
+  if(found.length===1)open(found[0]);
+};
+
+$('#router').onclick=async()=>{const b=$('#router');b.disabled=true;$('#rMsg').textContent='يكتشف الراوتر…';
+  const g=await findGateway();b.disabled=false;
+  if(!g.length){$('#rMsg').textContent='لم يُعثر على راوتر — تأكد من الاتصال بالواي فاي.';return}
+  $('#rMsg').textContent='الراوتر: '+g[0];location.href='http://'+g[0]+'/'};
+
+render();
+const q=new URLSearchParams(location.search);
+const last=(()=>{try{return localStorage.getItem('nc.last')}catch(e){return null}})();
+if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})}
+</script>
+</body>
+</html>

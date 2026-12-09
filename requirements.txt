@@ -1,0 +1,8 @@
+flask>=3.0
+waitress>=3.0
+huawei-lte-api>=1.9
+keyring>=24
+segno>=1.6
+manuf>=1.1
+librouteros>=3.2
+tplinkrouterc6u>=5.0
