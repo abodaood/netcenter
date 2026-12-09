@@ -2261,7 +2261,26 @@ def api_vpn_do():
         return jsonify(ok=True, state=S.vpn_state)
     if target == "pc":
         if act == "connect":
-            return srv_call(lambda: (SRV.vpn_connect(ip), done(f"VPN على هذا الكمبيوتر ← {j.get('country')} ({ip})"))[1])
+            def pc_connect():
+                errs = []
+                prof = None
+                try:
+                    prof = vpn_profile(ip) if CFG.get("router_url") != "demo" else ""
+                except Exception as e:
+                    errs.append(str(e))
+                if prof is not None:
+                    try:
+                        SRV.vpn_connect_ovpn(ip, prof)
+                        return done(f"VPN (OpenVPN) على هذا الكمبيوتر ← {j.get('country')} ({ip})")
+                    except Exception as e:
+                        errs.append("OpenVPN: " + str(e))
+                try:
+                    SRV.vpn_connect(ip)
+                    return done(f"VPN (L2TP) على هذا الكمبيوتر ← {j.get('country')} ({ip})")
+                except Exception as e:
+                    errs.append("L2TP: " + str(e))
+                raise RuntimeError(" · ".join(errs)[:300])
+            return srv_call(pc_connect)
         return srv_call(lambda: (SRV.vpn_disconnect(), done("فصل VPN عن هذا الكمبيوتر"))[1])
     if target == "router":
         if S.router is None or not getattr(S.router, "caps", {}).get("vpn"):
@@ -2272,6 +2291,14 @@ def api_vpn_do():
             return jsonify(error="router", message="رفض الراوتر الإعداد: " + str(e)[:160] + " — استخدم «هذا الكمبيوتر» أو «الجوال»"), 400
         return done((f"VPN على الراوتر ← {j.get('country')} ({ip})" if act == "connect" else "إيقاف VPN على الراوتر") + f" [{', '.join(r.get('sent', []))}]")
     return jsonify(error="target"), 400
+
+
+def vpn_profile(ip):
+    g = vpngate_fetch()
+    b64 = (g.get("ovpn") or {}).get(ip)
+    if not b64:
+        raise RuntimeError("لا يوجد ملف OpenVPN لهذا الخادم — حدّث القائمة")
+    return base64.b64decode(b64).decode("utf-8", "ignore")
 
 
 @app.get("/api/vpn/ovpn")

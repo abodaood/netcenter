@@ -42,3 +42,26 @@ jobs:
           print("ovpn configs:", len(g.get("ovpn", {})))
           '@ | Set-Content t.py -Encoding utf8
           python t.py
+      - name: OpenVPN client test (free OpenVPN community client)
+        shell: pwsh
+        env: { NETCENTER_DATA: '${{ runner.temp }}\ncvpn', PYTHONIOENCODING: utf-8 }
+        run: |
+          $before = (Invoke-RestMethod https://ipinfo.io/json -TimeoutSec 15); "before: $($before.ip) $($before.country) $($before.org)"
+          @'
+          import time, netcenter as N
+          g = N.vpngate_fetch(force=True)
+          L = sorted(g["servers"], key=lambda x: -(x["mbps"] or 0) / (1 + (x["ping"] or 300) / 100))
+          for s in L[:8]:
+              t = time.time()
+              try:
+                  N.SRV.vpn_connect_ovpn(s["ip"], N.vpn_profile(s["ip"]))
+                  print(f"CONNECTED {s['cc']} {s['ip']} in {time.time()-t:.1f}s", N.SRV.vpn_status())
+                  open("ok.txt","w").write(s["cc"])
+                  break
+              except Exception as e:
+                  print(f"FAILED {s['cc']} {s['ip']}: {e}")
+          '@ | Set-Content t2.py -Encoding utf8
+          python t2.py
+          if (Test-Path ok.txt) { Start-Sleep 3; $a = (Invoke-RestMethod https://ipinfo.io/json -TimeoutSec 20); "after: $($a.ip) $($a.country) $($a.org)"
+            $sw = [Diagnostics.Stopwatch]::StartNew(); try { Invoke-WebRequest https://speed.cloudflare.com/__down?bytes=10000000 -OutFile $env:TEMP\t.bin -TimeoutSec 60; "download 10MB in $([math]::Round($sw.Elapsed.TotalSeconds,1))s = $([math]::Round(80/$sw.Elapsed.TotalSeconds,1)) Mbps" } catch { "speed test failed: $_" }
+            python -c "import netcenter as N; N.SRV.vpn_disconnect(); print('disconnected', N.SRV.vpn_status())" }

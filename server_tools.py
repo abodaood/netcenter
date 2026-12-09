@@ -11,6 +11,7 @@ import os
 import platform
 import random
 import re
+from pathlib import Path
 import socket
 import subprocess
 import threading
@@ -352,13 +353,67 @@ if ($LASTEXITCODE -ne 0) { throw ('تعذّر الاتصال بالخادم: ' +
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
 
+    # ---- OpenVPN (مجاني: OpenVPN Community) — يعمل حين يُحجب L2TP/IPsec
+    OVPN_EXE = r"C:\Program Files\OpenVPN\bin\openvpn.exe"
+
+    def _ovpn_dir(self):
+        d = Path(os.environ.get("NETCENTER_DATA") or (Path(os.environ.get("PROGRAMDATA") or Path.home()) / "NetCenter")) / "vpn"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def vpn_connect_ovpn(self, server, config: str, timeout=40):
+        if not os.path.exists(self.OVPN_EXE):
+            code, out = ps("winget install -e --id OpenVPNTechnologies.OpenVPN --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; 'OK'",
+                           strict=False, timeout=600)
+            if not os.path.exists(self.OVPN_EXE):
+                raise RuntimeError("تعذّر تثبيت OpenVPN تلقائياً — ثبّته من openvpn.net (مجاني) ثم أعد المحاولة")
+        self.vpn_disconnect()
+        d = self._ovpn_dir()
+        cfg = d / "current.ovpn"
+        logf = d / "openvpn.log"
+        extra = "\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC\ndata-ciphers-fallback AES-128-CBC\nconnect-retry-max 2\nverb 3\n"
+        cfg.write_text(re.sub(r"(?m)^\s*(cipher|data-ciphers)\b.*$", "", config) + extra, encoding="utf-8")
+        if logf.exists():
+            logf.unlink()
+        self._ovpn = subprocess.Popen([self.OVPN_EXE, "--config", str(cfg), "--log", str(logf)], cwd=str(d),
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+        (d / "server.txt").write_text(server)
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            time.sleep(1)
+            txt = logf.read_text(errors="ignore") if logf.exists() else ""
+            if "Initialization Sequence Completed" in txt:
+                return True
+            if self._ovpn.poll() is not None or "AUTH_FAILED" in txt or "Exiting due to fatal error" in txt:
+                break
+        last = [l for l in (logf.read_text(errors="ignore") if logf.exists() else "").splitlines() if l.strip()][-1:] or ["لا استجابة"]
+        self.vpn_disconnect()
+        raise RuntimeError("الخادم لم يستجب: " + last[0][-120:])
+
     def vpn_disconnect(self):
         ps("rasdial.exe 'NetCenter VPN' /disconnect | Out-Null; 'OK'", strict=False)
+        p = getattr(self, "_ovpn", None)
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(8)
+            except Exception:
+                p.kill()
+        subprocess.run(["taskkill", "/F", "/IM", "openvpn.exe"], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        self._ovpn = None
 
     def vpn_status(self) -> dict:
+        p = getattr(self, "_ovpn", None)
+        if p and p.poll() is None:
+            d = self._ovpn_dir()
+            txt = (d / "openvpn.log").read_text(errors="ignore") if (d / "openvpn.log").exists() else ""
+            return {"server": (d / "server.txt").read_text() if (d / "server.txt").exists() else "", "connected": "Initialization Sequence Completed" in txt, "mode": "openvpn"}
+        return self._vpn_status_l2tp()
+
+    def _vpn_status_l2tp(self) -> dict:
         rows = ps_json("Get-VpnConnection -Name 'NetCenter VPN' -AllUserConnection -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{server=$_.ServerAddress;status=[string]$_.ConnectionStatus} }")
         r = rows[0] if rows else {}
-        return {"server": r.get("server") or "", "connected": r.get("status") == "Connected"}
+        return {"server": r.get("server") or "", "connected": r.get("status") == "Connected", "mode": "l2tp"}
 
     def install_iis(self, say, folder: str) -> bool:
         say("تفعيل خادم الويب IIS من مزايا ويندوز…")
@@ -434,6 +489,10 @@ class DemoServer:
         return "HP Universal Printing PCL 6"
 
     def vpn_connect(self, server, user="vpn", password="vpn", psk="vpn"):
+        time.sleep(1.5)
+        self._vpn = server
+
+    def vpn_connect_ovpn(self, server, config, timeout=40):
         time.sleep(1.5)
         self._vpn = server
 
