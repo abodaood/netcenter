@@ -2078,8 +2078,8 @@ def api_printers_install():
         if ip:
             if not ip_ok(ip):
                 return jsonify(error="ip", message="عنوان IP غير صحيح"), 400
-            if name not in names:
-                drv = SRV.printer_add_ip(ip, name)
+            hint = str(j.get("vendor") or "").split(" ")[0][:20] if j.get("vendor") else ""
+            drv = SRV.printer_add_ip(ip, name, hint)
         elif name not in names:
             return jsonify(error="name", message="اختر طابعة"), 400
         SRV.printer_share(name, share, True)

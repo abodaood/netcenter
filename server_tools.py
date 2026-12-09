@@ -195,19 +195,26 @@ else { New-LocalUser -Name $env:NC_U -Password $p -PasswordNeverExpires -UserMay
         return out
 
     def printer_share(self, name, share, on):
-        code, out = ps("if ($env:NC_ON -eq '1') { Set-Printer -Name $env:NC_NAME -Shared $true -ShareName $env:NC_SHARE } else { Set-Printer -Name $env:NC_NAME -Shared $false }; 'OK'",
+        code, out = ps("Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28502' -ErrorAction SilentlyContinue | Out-Null;" + "if ($env:NC_ON -eq '1') { Set-Printer -Name $env:NC_NAME -Shared $true -ShareName $env:NC_SHARE } else { Set-Printer -Name $env:NC_NAME -Shared $false }; 'OK'",
                        {"NAME": name, "SHARE": share or re.sub(r"[^\w\-]", "", name)[:30] or "Printer", "ON": "1" if on else "0"})
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
 
-    def printer_add_ip(self, ip, name):
-        """يضيف طابعة شبكية بعنوانها إلى السيرفر (تعريف عام إن لم يوجد)."""
-        code, out = ps("""$port='IP_' + $env:NC_IP
+    def printer_add_ip(self, ip, name, hint=""):
+        """يضيف طابعة شبكية بعنوانها إلى السيرفر بتعريف قابل للمشاركة (يستبعد تعريف Universal Print السحابي وPDF/XPS)."""
+        code, out = ps(r"""$port = 'IP_' + $env:NC_IP
 if (-not (Get-PrinterPort -Name $port -ErrorAction SilentlyContinue)) { Add-PrinterPort -Name $port -PrinterHostAddress $env:NC_IP }
-$drv = (Get-PrinterDriver | Where-Object {$_.Name -match 'Universal|PCL|PostScript|Generic|MS Publisher'} | Select-Object -First 1).Name
-if (-not $drv) { $drv='Microsoft PS Class Driver' }
-Add-Printer -Name $env:NC_NAME -PortName $port -DriverName $drv
-'OK ' + $drv""", {"IP": ip, "NAME": name})
+$bad = 'Universal Print Class|Print To PDF|XPS|OneNote|Fax|Remote Desktop|Send To|Microsoft Shared Fax'
+$inst = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $bad })
+$drv = $null
+if ($env:NC_HINT) { $drv = ($inst | Where-Object { $_.Name -match [regex]::Escape($env:NC_HINT) } | Select-Object -First 1).Name }
+if (-not $drv) { $drv = ($inst | Where-Object { $_.Name -match 'Universal Printing|Generic Plus|UniversalDriver|Universal Driver|PCL ?6|PCL ?5|PostScript|KX DRIVER|Kyocera' } | Select-Object -First 1).Name }
+if (-not $drv) { foreach ($c in 'Microsoft PCL6 Class Driver','Microsoft PS Class Driver','Generic / Text Only') { try { Add-PrinterDriver -Name $c -ErrorAction Stop; $drv = $c; break } catch {} } }
+if (-not $drv) { throw 'لا يوجد تعريف طابعة مناسب على هذا الكمبيوتر — ثبّت تعريف الطابعة من موقع الشركة المصنّعة ثم أعد المحاولة' }
+$ex = Get-Printer -Name $env:NC_NAME -ErrorAction SilentlyContinue
+if ($ex) { if ($ex.DriverName -match $bad -or $ex.PortName -ne $port) { Set-Printer -Name $env:NC_NAME -DriverName $drv -PortName $port } else { $drv = $ex.DriverName } }
+else { Add-Printer -Name $env:NC_NAME -PortName $port -DriverName $drv }
+'OK ' + $drv""", {"IP": ip, "NAME": name, "HINT": hint})
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
         return out.strip().split("OK", 1)[-1].strip()
@@ -398,7 +405,7 @@ class DemoServer:
             if p["name"] == name:
                 p["shared"], p["share"] = bool(on), (share or re.sub(r"[^\w\-]", "", name)[:30]) if on else ""
 
-    def printer_add_ip(self, ip, name):
+    def printer_add_ip(self, ip, name, hint=""):
         self._printers.append({"name": name, "shared": False, "share": "", "port": "IP_" + ip, "driver": "HP Universal Printing PCL 6", "status": "Normal", "ip": ip})
         return "HP Universal Printing PCL 6"
 
