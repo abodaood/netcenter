@@ -2158,6 +2158,138 @@ def api_shares_map():
     return jsonify(ok=True)
 
 
+# ============================================================ free VPN (VPN Gate — University of Tsukuba public relay servers)
+VPNGATE_URL = "http://www.vpngate.net/api/iphone/"
+S.vpngate = {"t": 0, "servers": [], "err": ""}
+S.vpn_state = load_json(DATA / "vpn.json", {"target": "", "country": "", "host": "", "ip": ""})
+AR_COUNTRY = {"JP": "اليابان", "KR": "كوريا الجنوبية", "US": "أمريكا", "TH": "تايلاند", "VN": "فيتنام", "RU": "روسيا", "DE": "ألمانيا", "GB": "بريطانيا",
+              "FR": "فرنسا", "NL": "هولندا", "CA": "كندا", "SG": "سنغافورة", "ID": "إندونيسيا", "IN": "الهند", "TW": "تايوان", "HK": "هونغ كونغ",
+              "UA": "أوكرانيا", "PL": "بولندا", "RO": "رومانيا", "TR": "تركيا", "AE": "الإمارات", "SA": "السعودية", "EG": "مصر", "BR": "البرازيل",
+              "AU": "أستراليا", "ES": "إسبانيا", "IT": "إيطاليا", "SE": "السويد", "CH": "سويسرا", "CN": "الصين", "PH": "الفلبين", "MY": "ماليزيا",
+              "KZ": "كازاخستان", "MX": "المكسيك", "AR": "الأرجنتين", "CL": "تشيلي", "FI": "فنلندا", "NO": "النرويج", "AT": "النمسا", "CZ": "التشيك"}
+
+
+def vpngate_demo():
+    rows = []
+    for i, (cc, name, ping, mbps, ses) in enumerate([("JP", "Japan", 128, 412, 31), ("JP", "Japan", 140, 96, 12), ("KR", "Korea Republic of", 110, 286, 44),
+                                                     ("US", "United States", 210, 155, 9), ("DE", "Germany", 95, 88, 5), ("TH", "Thailand", 120, 64, 18),
+                                                     ("GB", "United Kingdom", 104, 120, 3), ("SG", "Singapore", 88, 205, 22), ("NL", "Netherlands", 99, 140, 7),
+                                                     ("CA", "Canada", 230, 72, 2), ("TR", "Turkey", 70, 45, 4), ("FR", "France", 101, 60, 2)]):
+        rows.append({"host": f"public-vpn-{100 + i}", "ip": f"219.100.37.{40 + i}", "score": 900000 - i * 40000, "ping": ping, "mbps": mbps, "cc": cc,
+                     "country": name, "sessions": ses, "uptime_h": 30 + i * 11, "log": "2weeks", "ovpn": True})
+    return rows
+
+
+def vpngate_fetch(force=False):
+    if not force and S.vpngate["servers"] and time.time() - S.vpngate["t"] < 900:
+        return S.vpngate
+    if CFG.get("router_url") == "demo":
+        S.vpngate.update(t=time.time(), servers=vpngate_demo(), err="", ovpn={})
+        return S.vpngate
+    import csv
+    import io
+    import urllib.request
+    try:
+        req = urllib.request.Request(VPNGATE_URL, headers={"User-Agent": "NetCenter/" + VERSION})
+        raw = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+    except Exception as e:
+        S.vpngate["err"] = "تعذّر تحميل قائمة خوادم VPN Gate: " + str(e)[:120]
+        return S.vpngate
+    lines = [l for l in raw.splitlines() if l and not l.startswith("*")]
+    if lines and lines[0].startswith("#"):
+        lines[0] = lines[0][1:]
+    out, ovpn = [], {}
+    for r in csv.DictReader(io.StringIO("\n".join(lines))):
+        try:
+            ip = r.get("IP") or ""
+            if not ip_ok(ip):
+                continue
+            out.append({"host": r.get("HostName") or "", "ip": ip, "score": int(r.get("Score") or 0), "ping": int(r.get("Ping") or 0) or None,
+                        "mbps": round(int(r.get("Speed") or 0) / 1e6, 1), "cc": (r.get("CountryShort") or "").upper(), "country": r.get("CountryLong") or "",
+                        "sessions": int(r.get("NumVpnSessions") or 0), "uptime_h": round(int(r.get("Uptime") or 0) / 3.6e6), "log": r.get("LogType") or "",
+                        "ovpn": bool(r.get("OpenVPN_ConfigData_Base64"))})
+            if r.get("OpenVPN_ConfigData_Base64"):
+                ovpn[ip] = r["OpenVPN_ConfigData_Base64"]
+        except (ValueError, TypeError):
+            continue
+    S.vpngate.update(t=time.time(), servers=out, err="" if out else "القائمة فارغة — حاول لاحقاً", ovpn=ovpn)
+    return S.vpngate
+
+
+@app.get("/api/vpn")
+@admin_required
+def api_vpn():
+    g = vpngate_fetch(request.args.get("refresh") == "1")
+    by = {}
+    for sv in g["servers"]:
+        by.setdefault(sv["cc"], []).append(sv)
+    countries = []
+    for cc, L in by.items():
+        # الأفضل: سرعة عالية، زمن استجابة قليل، جلسات أقل
+        L.sort(key=lambda x: (-(x["mbps"] or 0) / (1 + (x["ping"] or 300) / 100) / (1 + x["sessions"] / 50)))
+        countries.append({"cc": cc, "name": AR_COUNTRY.get(cc, L[0]["country"]), "en": L[0]["country"], "count": len(L),
+                          "best": L[0], "servers": L[:6]})
+    countries.sort(key=lambda c: -(c["best"]["mbps"] or 0))
+    pc = {}
+    try:
+        pc = SRV.vpn_status()
+    except Exception:
+        pass
+    rt = None
+    if S.router is not None and getattr(S.router, "caps", {}).get("vpn"):
+        rt = safe(lambda: S.router.vpn_get(), None)
+    return jsonify(countries=countries, err=g.get("err", ""), updated=g["t"], state=S.vpn_state, pc=pc, router=rt,
+                   routerCan=bool(getattr(S.router, "caps", {}).get("vpn")), windows=SV.IS_WIN or CFG.get("router_url") == "demo")
+
+
+@app.post("/api/vpn")
+@admin_required
+def api_vpn_do():
+    j = request.json or {}
+    act, target = j.get("action"), j.get("target")
+    ip = str(j.get("ip") or "")
+    if act == "connect" and not ip_ok(ip):
+        return jsonify(error="ip", message="اختر خادماً"), 400
+
+    def done(msg):
+        if act == "connect":
+            S.vpn_state = {"target": target, "country": str(j.get("country") or "")[:40], "host": str(j.get("host") or "")[:60], "ip": ip, "t": time.time()}
+        else:
+            S.vpn_state = {"target": "", "country": "", "host": "", "ip": ""}
+        save_json(DATA / "vpn.json", S.vpn_state)
+        log(msg)
+        return jsonify(ok=True, state=S.vpn_state)
+    if target == "pc":
+        if act == "connect":
+            return srv_call(lambda: (SRV.vpn_connect(ip), done(f"VPN على هذا الكمبيوتر ← {j.get('country')} ({ip})"))[1])
+        return srv_call(lambda: (SRV.vpn_disconnect(), done("فصل VPN عن هذا الكمبيوتر"))[1])
+    if target == "router":
+        if S.router is None or not getattr(S.router, "caps", {}).get("vpn"):
+            return jsonify(error="unsupported", message="هذا الراوتر لا يدعم الإعداد التلقائي"), 400
+        try:
+            r = S.router.vpn_set(ip, "vpn", "vpn", act == "connect")
+        except Exception as e:
+            return jsonify(error="router", message="رفض الراوتر الإعداد: " + str(e)[:160] + " — استخدم «هذا الكمبيوتر» أو «الجوال»"), 400
+        return done((f"VPN على الراوتر ← {j.get('country')} ({ip})" if act == "connect" else "إيقاف VPN على الراوتر") + f" [{', '.join(r.get('sent', []))}]")
+    return jsonify(error="target"), 400
+
+
+@app.get("/api/vpn/ovpn")
+@admin_required
+def api_vpn_ovpn():
+    ip = request.args.get("ip", "")
+    g = vpngate_fetch()
+    b64 = (g.get("ovpn") or {}).get(ip)
+    if CFG.get("router_url") == "demo" and not b64:
+        b64 = base64.b64encode(f"# VPN Gate demo profile\nclient\ndev tun\nproto tcp\nremote {ip} 443\n".encode()).decode()
+    if not b64:
+        abort(404)
+    body = base64.b64decode(b64)
+    cc = re.sub(r"[^A-Za-z]", "", request.args.get("cc", "VPN"))[:3] or "VPN"
+    return Response(body, mimetype="application/x-openvpn-profile",
+                    headers={"Content-Disposition": f'attachment; filename="NetCenter-{cc}-{ip.replace(".", "-")}.ovpn"'})
+
+
 # ============================================================ app install per device
 @app.get("/api/launcher/<kind>")
 def api_launcher(kind):

@@ -726,6 +726,22 @@ const fmtGB=b=>!b?'0':b>=1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(0)+' MB';
 function printCards(list,prof,net){const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة للطباعة');return}
  w.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>كروت الإنترنت</title><style>body{font-family:Tahoma,Arial;margin:10mm}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}.c{border:1.5px dashed #333;border-radius:3mm;padding:3mm;text-align:center;break-inside:avoid}.n{font:700 15pt monospace;letter-spacing:1px}.t{font-size:9pt;color:#444}h1{font-size:12pt}</style></head><body><h1>${esc(net||'شبكة الإنترنت')} — ${esc(prof||'')}</h1><div class="g">${list.map(u=>`<div class="c"><div class="t">اسم المستخدم</div><div class="n">${esc(u.name)}</div><div class="t">كلمة المرور</div><div class="n">${esc(u.password)}</div></div>`).join('')}</div><script>onload=()=>print()<\/script></body></html>`);w.document.close()}
 const ISUB={
+ async vpn(el){
+  const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
+  const on=!!st.target;const tgt={pc:'هذا الكمبيوتر',router:'الراوتر (كل الشبكة)'}[st.target]||'';
+  el.innerHTML=`<div class="card"><h2>${ic('lock',18)} VPN مجاني <span class="r"><button class="btn sm ghost" id="vR">تحديث القائمة</button></span></h2>
+    ${on?`<div class="alertc g" style="display:flex;gap:10px;align-items:center"><span style="font-size:24px">${flag((V.countries.find(c=>c.servers.some(s=>s.ip===st.ip))||{}).cc)}</span><div style="flex:1"><b>متصل: ${esc(st.country)}</b><div class="muted">${esc(tgt)} · <span class="num">${esc(st.ip)}</span></div></div><button class="btn sm red" id="vOff">فصل</button></div>`
+       :`<p class="muted" style="margin:0">اختر دولة واضغطها للاتصال. الخوادم من مشروع <b>VPN Gate</b> المجاني (جامعة تسوكوبا). الأسرع في الأعلى.</p>`}
+    ${V.err?`<div class="alertc r" style="margin-top:8px">${esc(V.err)}</div>`:''}</div>
+   <div class="card" style="padding:6px"><div class="search" style="margin:6px"><input id="vQ" placeholder="ابحث عن دولة" aria-label="ابحث عن دولة"></div><div class="tbl" id="vL"></div></div>
+   <div class="alertc a" style="font-size:13px">الخوادم يشغّلها متطوعون: سرعتها متغيرة، وتحتفظ بسجلات. لا تستخدمها لكلمات المرور أو الحسابات البنكية. وتأكد أن استخدامها مسموح في سياسة المدرسة.</div>`;
+  const draw=q=>{$('#vL').innerHTML=V.countries.filter(c=>!q||c.name.includes(q)||c.en.toLowerCase().includes(q.toLowerCase())).map(c=>`<button class="trow" data-cc="${esc(c.cc)}"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span>
+    <div class="tc1"><b>${esc(c.name)}</b><small>${c.count} خادم · زمن ${c.best.ping||'–'} ms</small></div><div class="tc2"><span class="badge ${c.best.mbps>=100?'g':c.best.mbps>=30?'b':'a'} num">${c.best.mbps} Mbps</span></div>${ic('chev',16)}</button>`).join('')||'<p class="muted" style="padding:10px">لا توجد خوادم الآن — اضغط «تحديث القائمة».</p>';
+   $('#vL').querySelectorAll('[data-cc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.countries.find(c=>c.cc===b.dataset.cc),el))};
+  draw('');$('#vQ').oninput=e=>draw(e.target.value.trim());
+  $('#vR').onclick=async e=>{e.currentTarget.disabled=true;await api('/api/vpn?refresh=1');ISUB.vpn(el)};
+  const off=$('#vOff');if(off)off.onclick=async()=>{off.disabled=true;try{await api('/api/vpn',{body:{action:'disconnect',target:st.target}});toast('تم الفصل');ISUB.vpn(el)}catch(x){toast(x.message);off.disabled=false}};
+ },
  async cafe(el){
   if(!caps().limits&&!caps().hotspot){el.innerHTML=`<div class="card"><h2>${ic('users',20)} نت كافيه</h2><p class="muted">إدارة الكروت والباقات والجلسات وحدود السرعة متاحة مع راوترات <b>MikroTik</b> (منفذ API 8728 مفعّل). أضف راوتر MikroTik من زر الراوتر أعلى الشاشة.</p></div>`;return}
   const H=await api('/api/hotspot');
@@ -993,6 +1009,25 @@ const SUB={
   $('#fSave').onclick=async()=>{try{await api('/api/settings',{body:{share_dir:$('#fDir').value.trim(),share_pin:$('#fPin').value.trim(),share_upload:$('#fUp').checked}});toast('تم الحفظ')}catch(e){toast(e.message)}};
  }
 };
+function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
+  const flag=cc=>String.fromCodePoint(...[...cc.toUpperCase()].map(x=>127397+x.charCodeAt(0)));
+  openSheet(`<div class="row" style="padding:0 0 6px"><span style="font-size:30px">${flag(c.cc)}</span><div style="flex:1"><h2 style="font-size:17px;margin:0">${esc(c.name)}</h2><div class="muted">${c.count} خادم متاح</div></div></div>
+   <label class="f" for="vS">الخادم</label><select id="vS">${c.servers.map((s,i)=>`<option value="${i}">${s.mbps} Mbps · ${s.ping||'–'} ms · ${s.sessions} مستخدم · ${esc(s.host)}</option>`).join('')}</select>
+   <label class="f">أين يعمل الـ VPN؟</label>
+   <div class="tbl">
+    <button class="trow" data-t="pc" ${V.windows?'':'disabled'}><span class="ico">${ic('pc',16)}</span><div class="tc1"><b>هذا الكمبيوتر</b><small>يتصل فوراً — مدمج في ويندوز (L2TP/IPsec)</small></div>${ic('chev',16)}</button>
+    <button class="trow" data-t="phone"><span class="ico">${ic('iphone',16)}</span><div class="tc1"><b>الجوال أو أي جهاز</b><small>ملف اتصال لتطبيق OpenVPN Connect المجاني</small></div>${ic('chev',16)}</button>
+    <button class="trow" data-t="router" ${V.routerCan?'':'disabled'}><span class="ico">${ic('router',16)}</span><div class="tc1"><b>الراوتر — كل الشبكة <span class="badge a">تجريبي</span></b><small>${V.routerCan?'يُضبط عميل L2TP في الراوتر تلقائياً؛ قد لا تقبله بعض الخوادم':'هذا الراوتر لا يدعم الإعداد التلقائي'}</small></div>${ic('chev',16)}</button>
+   </div><div id="vMsg" class="muted" style="margin-top:8px"></div>`,s=>{
+   s.querySelector('#vS').onchange=e=>sv=c.servers[+e.target.value];
+   s.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const t=b.dataset.t,m=s.querySelector('#vMsg');
+     if(t==='phone'){location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;m.innerHTML='نُزّل الملف. ثبّت تطبيق <b>OpenVPN Connect</b> المجاني (App Store / Google Play) ← افتح الملف به ← اتصال. إن طلب اسم مستخدم وكلمة مرور فكلاهما <b class="num">vpn</b>.';return}
+     if(t==='router'&&!(await confirmSheet('تشغيل VPN على الراوتر؟','كل أجهزة الشبكة ستمر عبر خادم '+c.name+'، وقد تنخفض السرعة كثيراً. يمكنك الفصل في أي وقت.','تشغيل')))return;
+     s.querySelectorAll('[data-t]').forEach(x=>x.disabled=true);m.textContent='يتصل… (حتى 30 ثانية)';
+     try{await api('/api/vpn',{body:{action:'connect',target:t,ip:sv.ip,host:sv.host,country:c.name}});closeSheet();toast('تم الاتصال بـ '+c.name,4000);ISUB.vpn(el)}
+     catch(x){m.textContent=x.message+' — جرّب خادماً آخر من القائمة.';s.querySelectorAll('[data-t]').forEach(y=>y.disabled=(y.dataset.t==='router'&&!V.routerCan)||(y.dataset.t==='pc'&&!V.windows))}});
+  });
+}
 /* ============================================================ fleet helpers */
 function targetSheet(title,cur,agents,onSave){
   const all=cur==='all'||!cur;const sel=new Set(all?[]:cur);
@@ -1082,7 +1117,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['cafe','نت كافيه'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
+const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['cafe','نت كافيه'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">

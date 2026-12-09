@@ -253,7 +253,7 @@ class HuaweiRouter:
         self._conn = None
         self._client = None
         self.lock = threading.RLock()
-        self.caps = {"signal": True, "bands": True, "block": True, "static": True, "wifi": True, "reboot": True, "urlfilter": True}
+        self.caps = {"signal": True, "bands": True, "block": True, "static": True, "wifi": True, "reboot": True, "urlfilter": True, "vpn": True}
 
     # ---- session
     def connect(self):
@@ -524,6 +524,47 @@ class HuaweiRouter:
         return self._call(lambda c: c.wlan.wifi_guest_network_switch(on))
 
     # ---- website blocking (URL filter) — experimental
+    # ---- VPN client (L2TP) — تجريبي: واجهة هواوي غير موثّقة
+    def vpn_get(self) -> dict:
+        def f(c):
+            out = {}
+            for k, fn in (("l2tp", c.vpn.l2tp_settings), ("status", c.vpn.status), ("feature", c.vpn.feature_switch)):
+                try:
+                    out[k] = fn()
+                except Exception as e:
+                    out[k] = {"error": str(e)[:120]}
+            return out
+        return self._call(f)
+
+    def vpn_set(self, server: str, user: str, password: str, enable: bool = True) -> dict:
+        """يملأ إعدادات عميل L2TP الموجودة بنفس أسماء الحقول التي يعيدها الراوتر."""
+        from collections import OrderedDict
+
+        def f(c):
+            cur = c.vpn.l2tp_settings()
+            body = OrderedDict()
+            for k, v in cur.items():
+                kl = k.lower()
+                if isinstance(v, (dict, list)):
+                    continue
+                if not enable and "enable" in kl:
+                    body[k] = "0"
+                elif enable and ("enable" in kl or kl in ("status", "switch")):
+                    body[k] = "1"
+                elif any(x in kl for x in ("lns", "serveraddr", "server_addr", "serverip", "address")) and "local" not in kl:
+                    body[k] = server
+                elif "user" in kl:
+                    body[k] = user
+                elif "password" in kl or kl in ("pwd", "passwd"):
+                    body[k] = "" if "tunnel" in kl else password
+                else:
+                    body[k] = v
+            if enable and not any(body.get(k) == server for k in body):
+                raise RuntimeError("لم يُعرف حقل عنوان خادم L2TP في هذا الراوتر")
+            c._session.post_set("vpn/l2tp_settings", body, is_encrypted=True)
+            return {"sent": [k for k in body if "pass" not in k.lower()]}
+        return self._call(f)
+
     def url_list(self) -> list[str]:
         d = self._call(lambda c: c.security.url_filter())
         items = as_list(((d.get("urlfilters") or d.get("UrlFilters") or {}).get("urlfilter")) or [])
@@ -580,9 +621,10 @@ class DemoRouter:
         self.static: dict[str, str] = {"F0:B4:29:BB:CC:06": "192.168.8.50"}
         self.radios = {"2.4": True, "5": True}
         self.caps = {"signal": True, "bands": True, "block": True, "static": True, "wifi": True, "reboot": True, "urlfilter": True,
-                     "limits": True, "hotspot": True, "sessions": True}
+                     "limits": True, "vpn": True, "hotspot": True, "sessions": True}
         self.lock = threading.RLock()
         self.t0 = time.time()
+        self.vpn = {"server": "", "enabled": False}
         self.limits: dict[str, dict] = {"1A:2B:3C:4D:5E:07": {"down": 5.0, "up": 1.0}}
         self.hs_prof = [{"name": "default", "rate": "", "shared": 1}, {"name": "ساعة-5M", "rate": "1M/5M", "shared": 1}, {"name": "يوم-10M", "rate": "2M/10M", "shared": 1}]
         self.hs = [{"id": f"*{i}", "name": n, "password": p, "profile": pr, "uptime": up, "limit_uptime": lu, "bytes": b, "limit_bytes": 0, "disabled": False,
@@ -649,6 +691,13 @@ class DemoRouter:
     def set_lte_mask(self, mask):
         time.sleep(0.3)
         self.mask = mask.upper()
+
+    def vpn_get(self):
+        return {"l2tp": {"Enable": "1" if self.vpn["enabled"] else "0", "LnsAddr": self.vpn["server"], "UserName": "vpn"}, "status": {"Status": "Connected" if self.vpn["enabled"] else "Disconnected"}}
+
+    def vpn_set(self, server, user, password, enable=True):
+        self.vpn = {"server": server if enable else "", "enabled": bool(enable)}
+        return {"sent": ["Enable", "LnsAddr", "UserName"]}
 
     def set_limit(self, ip, mac, down, up):
         mac = norm_mac(mac)

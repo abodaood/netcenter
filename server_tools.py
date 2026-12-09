@@ -336,6 +336,30 @@ Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -User 'SYSTEM' -Ru
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
 
+    # ---- VPN on this computer (Windows built-in L2TP/IPsec, VPN Gate: PSK/user/pass = vpn)
+    def vpn_connect(self, server, user="vpn", password="vpn", psk="vpn"):
+        code, out = ps(r"""$n = 'NetCenter VPN'
+$k = 'HKLM:\SYSTEM\CurrentControlSet\Services\PolicyAgent'
+if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).AssumeUDPEncapsulationContextOnSendRule -ne 2) {
+  New-ItemProperty $k -Name AssumeUDPEncapsulationContextOnSendRule -PropertyType DWord -Value 2 -Force | Out-Null
+  Restart-Service PolicyAgent -Force -ErrorAction SilentlyContinue }
+rasdial.exe $n /disconnect 2>$null | Out-Null
+Get-VpnConnection -Name $n -AllUserConnection -ErrorAction SilentlyContinue | Remove-VpnConnection -AllUserConnection -Force -ErrorAction SilentlyContinue
+Add-VpnConnection -Name $n -ServerAddress $env:NC_SRV -TunnelType L2tp -L2tpPsk $env:NC_PSK -AuthenticationMethod MSChapv2 -EncryptionLevel Optional -AllUserConnection -RememberCredential -Force -WarningAction SilentlyContinue
+$o = rasdial.exe $n $env:NC_U $env:NC_P 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw ('تعذّر الاتصال بالخادم: ' + ($o -split "`n" | Where-Object { $_ -match '\d{3}' } | Select-Object -First 1)) }
+'OK'""", {"SRV": server, "U": user, "P": password, "PSK": psk}, timeout=90)
+        if "OK" not in out:
+            raise RuntimeError(clean_err(out))
+
+    def vpn_disconnect(self):
+        ps("rasdial.exe 'NetCenter VPN' /disconnect | Out-Null; 'OK'", strict=False)
+
+    def vpn_status(self) -> dict:
+        rows = ps_json("Get-VpnConnection -Name 'NetCenter VPN' -AllUserConnection -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{server=$_.ServerAddress;status=[string]$_.ConnectionStatus} }")
+        r = rows[0] if rows else {}
+        return {"server": r.get("server") or "", "connected": r.get("status") == "Connected"}
+
     def install_iis(self, say, folder: str) -> bool:
         say("تفعيل خادم الويب IIS من مزايا ويندوز…")
         ok = ps_stream(say, r"""$ErrorActionPreference='Stop'
@@ -408,6 +432,17 @@ class DemoServer:
     def printer_add_ip(self, ip, name, hint=""):
         self._printers.append({"name": name, "shared": False, "share": "", "port": "IP_" + ip, "driver": "HP Universal Printing PCL 6", "status": "Normal", "ip": ip})
         return "HP Universal Printing PCL 6"
+
+    def vpn_connect(self, server, user="vpn", password="vpn", psk="vpn"):
+        time.sleep(1.5)
+        self._vpn = server
+
+    def vpn_disconnect(self):
+        self._vpn = ""
+
+    def vpn_status(self):
+        v = getattr(self, "_vpn", "")
+        return {"server": v, "connected": bool(v)}
 
     def roles(self):
         return {"file": {"state": "running", "label": "خادم ملفات (SMB)"}, "print": {"state": "running", "label": "خادم طباعة"},

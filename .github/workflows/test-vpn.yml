@@ -1,0 +1,44 @@
+name: Test free VPN on Windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  vpn:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Real VPN Gate list + real L2TP/IPsec connection from Windows
+        shell: pwsh
+        env: { NETCENTER_DATA: '${{ runner.temp }}\ncvpn', PYTHONIOENCODING: utf-8 }
+        run: |
+          @'
+          import json, time, netcenter as N
+          g = N.vpngate_fetch(force=True)
+          print("fetch error:", g.get("err") or "none", "| servers:", len(g["servers"]))
+          by = {}
+          for s in g["servers"]:
+              by.setdefault(s["cc"], []).append(s)
+          print("countries:", len(by), sorted(by)[:40])
+          L = sorted(g["servers"], key=lambda x: -(x["mbps"] or 0) / (1 + (x["ping"] or 300) / 100))
+          ok = 0
+          for s in L[:6]:
+              t = time.time()
+              try:
+                  N.SRV.vpn_connect(s["ip"])
+                  st = N.SRV.vpn_status()
+                  print(f"CONNECTED {s['cc']} {s['ip']} {s['mbps']}Mbps in {time.time()-t:.1f}s status={st}")
+                  import subprocess
+                  print(subprocess.run(["powershell", "-NoProfile", "-Command", "(Invoke-RestMethod https://ipinfo.io/json -TimeoutSec 15) | Select-Object ip,country,org | Format-List | Out-String"], capture_output=True, text=True).stdout.strip())
+                  N.SRV.vpn_disconnect()
+                  ok += 1
+                  break
+              except Exception as e:
+                  print(f"FAILED {s['cc']} {s['ip']}: {e}")
+          print("RESULT:", "connected" if ok else "no server connected")
+          print("ovpn configs:", len(g.get("ovpn", {})))
+          '@ | Set-Content t.py -Encoding utf8
+          python t.py
