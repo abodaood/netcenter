@@ -41,8 +41,8 @@ jobs:
           "share: $($r.unc)"; $sh = Get-SmbShare -Name Teachers -ErrorAction Stop; "  SMB share exists: $($sh.Path)"
 
           # printer: share a local printer and distribute it
-          $r = J '/api/printers/install' @{ name = 'Microsoft Print to PDF'; share = 'PDF'; targets = 'all'; default = $true }
-          "printer share: $($r.share)"; $p = Get-Printer -Name 'Microsoft Print to PDF'; "  shared=$($p.Shared) as $($p.ShareName)"
+          $r = J '/api/printers/install' @{ ip = '10.99.0.50'; name = 'Library HP'; targets = 'all'; default = $true }
+          "printer share: $($r.share) driver: $($r.driver)"; $p = Get-Printer -Name 'Library HP'; "  shared=$($p.Shared) as $($p.ShareName) port=$($p.PortName)"
           if (-not $p.Shared) { throw 'printer not shared' }
 
           # workgroup
