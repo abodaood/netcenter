@@ -254,6 +254,79 @@ table.res tr.best td{background:var(--acc2);font-weight:700}
 .danger{color:var(--red)}
 </style>
 
+<style>
+/* ================= v7 design — compact, consistent (mobile-first) ================= */
+html,body{font-size:15px;line-height:1.5}
+.top{padding:calc(var(--sat) + 8px) 14px 8px!important;gap:10px}
+.top h1{font-size:18px!important}.top .sub{font-size:12px}
+.ibtn{width:36px;height:36px;border-radius:11px}.ibtn svg{width:18px;height:18px}
+main{padding:10px 12px calc(84px + var(--sab));max-width:1100px}
+.tabbar button{font-size:11px;min-height:48px;padding:5px 0}.tabbar button svg{width:21px;height:21px}
+@media(min-width:900px){.app{grid-template-columns:216px minmax(0,1fr)}.tabbar button{font-size:14px;min-height:40px;padding:8px 12px;grid-template-columns:24px 1fr}.tabbar button svg{width:19px;height:19px}main{padding:16px 24px 40px}}
+.card{border-radius:16px;padding:14px;margin-bottom:10px;box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px -16px rgba(0,0,0,.6)}
+.card h2{font-size:15px;margin-bottom:10px;gap:8px}.card h2>svg{width:18px;height:18px}
+.kpi{border-radius:14px;padding:10px 12px}.kpi b{font-size:20px}.kpi small{font-size:12px}.kpi::after{width:80px;height:80px}
+.btn{min-height:40px;padding:8px 14px;border-radius:11px;font-size:14px;gap:6px}.btn svg{width:16px;height:16px}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:13px;border-radius:9px}
+.btn.ghost{background:none;color:var(--mute);border:1px solid var(--line)}.btn.ghost:hover{color:var(--ink)}
+.btn.soft{border-radius:11px}
+input[type=text],input[type=password],input[type=number],input:not([type]),select{min-height:40px;border-radius:10px;padding:7px 12px;font-size:15px}
+select.mini{min-height:32px;width:auto;font-size:13px;padding:4px 8px}
+label.f{font-size:13px;margin:10px 0 4px}
+.seg{border-radius:11px;padding:3px}.seg button{min-height:32px;font-size:13px;padding:3px 12px;border-radius:9px}
+.sw{width:44px;height:26px}.sw::after{width:20px;height:20px}.sw:checked::after{transform:translateX(-18px)}
+.badge{font-size:11.5px;padding:1px 8px}
+.alertc{border-radius:12px;padding:10px 12px;font-size:14px}
+.muted{font-size:13px}
+.row{padding:6px 0}
+.grid2,.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:420px){.g2.st1{grid-template-columns:1fr}}
+.kgrid{gap:8px}
+/* home */
+.hero{gap:10px}.map{border-radius:18px}.big .net{font-size:34px!important}.gauges{gap:8px}
+@media(max-width:760px){.map{max-width:340px;margin:0 auto}}
+/* lists */
+.dic{width:36px;height:36px;border-radius:11px}.dic svg{width:18px;height:18px}.dic.sm{width:34px;height:34px;display:grid;place-items:center;background:var(--card2);border-radius:10px;flex:none}
+.drow{padding:8px 6px;gap:10px;border-radius:12px}.drow .n{font-size:14.5px}.drow .d{font-size:12px}
+.search svg{top:10px;width:18px;height:18px}.search input{padding-inline-start:38px}
+.prn{gap:10px;padding:8px 0}.prn svg{width:18px;height:18px}
+/* new primitives */
+.frow{display:flex;gap:8px;align-items:center;margin-bottom:6px}.frow>input,.frow>select{flex:1}.frow .btn{flex:none}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}.stats>div{background:var(--card2);border-radius:11px;padding:8px;text-align:center}
+.stats b{display:block;font-size:18px}.stats span{font-size:11.5px;color:var(--mute)}.stats b.warn{color:var(--amb)}
+@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tbl{display:grid;gap:2px}
+.trow{display:flex;align-items:center;gap:10px;padding:8px 6px;border:0;background:none;width:100%;text-align:right;border-radius:11px;color:inherit;cursor:pointer;border-bottom:1px solid var(--line)}
+.trow:last-child{border-bottom:0}.trow:hover{background:var(--card2)}.trow.static{cursor:default}.trow.static:hover{background:none}
+.trow .tc1{flex:1;min-width:0}.trow .tc1 b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trow .tc1 small{display:block;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .tc2{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:48%}.trow>svg{width:16px;height:16px;color:var(--mute);flex:none;transform:scaleX(-1)}
+.ico{width:32px;height:32px;border-radius:10px;background:var(--card2);display:grid;place-items:center;flex:none;color:var(--gold)}.ico svg{width:16px;height:16px}
+.st{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none;opacity:.6}.st.on{background:var(--acc);opacity:1;box-shadow:0 0 0 3px var(--acc2)}
+.steps{margin:0;padding-inline-start:18px;font-size:14px}.steps li{margin-bottom:8px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;background:var(--card2);border-radius:12px;padding:10px 12px;font-size:13.5px}.kv span{color:var(--mute)}.kv b{font-weight:600;word-break:break-word}
+.h3{font-size:14px;margin:14px 0 6px}
+/* IP table */
+.iptbl{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.iph,.ipr{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:center;padding:7px 10px}
+.iph{background:var(--card2);font-size:12px;color:var(--mute);font-weight:600}
+.ipr{border-top:1px solid var(--line);font-size:13px}.ipr.bad{background:var(--red2)}
+.ipr .c1{display:flex;gap:8px;align-items:center;min-width:0}.ipr .c1 b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ipr small{display:block;font-size:11px;color:var(--mute)}
+.ipr .c1 .ico{width:28px;height:28px}
+.ipr input{min-height:34px!important;padding:4px 8px!important;font-size:14px!important}.ipr input.inv,.ipr input.dup{border-color:var(--red);background:var(--red2)}
+.ipr .c4{display:flex;flex-direction:column;gap:2px;font-size:12px}.ipr .c4 label{display:flex;gap:5px;align-items:center;cursor:pointer}
+.ipr .err{color:var(--red);font-size:11px}
+.ipr .c4 label{white-space:nowrap}
+.pad{gap:12px;max-width:260px}.pad button{width:60px!important;height:60px!important;font-size:22px!important}.lock h1{font-size:24px}.logo{width:60px;height:60px;border-radius:18px}.logo svg{width:32px;height:32px}
+@media(max-width:640px){.iph{display:none}.ipr{grid-template-columns:minmax(0,1fr) 132px;grid-template-areas:"a c" "b d";row-gap:2px;padding:8px 10px}
+ .ipr .c1{grid-area:a}.ipr .c3{grid-area:c}.ipr .c2{grid-area:b;font-size:12px;color:var(--mute);padding-inline-start:36px}.ipr .c2 small{display:inline;margin-inline-start:4px}.ipr .c2::before{content:"الآن ";font-family:inherit}
+ .ipr .c4{grid-area:d;flex-direction:row;gap:10px;justify-content:flex-end;font-size:11.5px}}
+input[type=checkbox]:not(.sw){width:17px;height:17px;accent-color:var(--acc)}
+@media(max-width:520px){#isig>.grid2{grid-template-columns:1fr}}
+.sig{grid-template-columns:4.2em minmax(0,1fr) 6em;gap:8px;font-size:13.5px}
+details summary{cursor:pointer}
+.sheet{max-width:560px}
+</style>
+
 <script>
 {
 /* ============================================================ helpers */
@@ -316,12 +389,12 @@ const I={
  pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>'
 };
 const QR=p=>window.__QR?window.__QR(p):'/api/qr'+(p?'?p='+encodeURIComponent(p):'');
-const ic=(n,s=24)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${I[n]||I.other}</svg>`;
+const ic=(n,s=20)=>{s=Math.min(s,22);return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${I[n]||I.other}</svg>`};
 const KIND={pc:'كمبيوتر',phone:'جوال',iphone:'آيفون/آيباد',printer:'طابعة',tv:'تلفزيون',camera:'كاميرا',router:'راوتر / سويتش',other:'جهاز آخر'};
 
 /* ============================================================ state */
 const ST={view:'home',status:null,devices:[],caps:{},dhcp:null,filter:'all',q:'',hist:[],sel:new Set(),topN:2,timer:null,state:null};
-const TABS=[['home','الرئيسية','home'],['devices','الأجهزة','devices'],['internet','الإنترنت','internet'],['server','الخادم','server'],['more','المزيد','more']];
+const TABS=[['home','الرئيسية','home'],['devices','الشبكة و IP','devices'],['server','مجموعة العمل','users'],['internet','الراوتر','router'],['more','الإعدادات','gear']];
 $('#tabbar').innerHTML=TABS.map(([k,l,i])=>`<button data-v="${k}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`).join('');
 $('#tabbar').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
 $('#hRouter').onclick=()=>routerSheet();
@@ -558,15 +631,17 @@ function devRow(d){
 function chkBadge(ip){const r=ST.chk&&ST.chk[ip];if(!r)return'';return r.online?`<span class="badge g">${r.ms!=null?r.ms+'ms':'متصل'}${r.printer?' · طابعة':''}${r.smb?' · مشاركة':''}</span>`:'<span class="badge r">لا يستجيب</span>'}
 function bindRows(el){el.querySelectorAll('.drow').forEach(b=>b.onclick=()=>devSheet(b.dataset.mac))}
 V.devices={
- html:()=>`
+ html:()=>`<div class="seg" id="dvTab" style="margin-bottom:12px"><button data-t="list" class="${ST.dvt!=='ip'?'on':''}">الأجهزة</button><button data-t="ip" class="${ST.dvt==='ip'?'on':''}">عناوين IP (يدوي)</button></div>
+  <div id="dvIp" class="${ST.dvt==='ip'?'':'hide'}"><p class="muted">جارٍ القراءة…</p></div><div id="dvList" class="${ST.dvt==='ip'?'hide':''}">
   <div class="search">${ic('search',20)}<input id="dq" placeholder="ابحث بالاسم أو IP أو MAC" value="${esc(ST.q)}" autocomplete="off"></div>
-  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dPlan" style="flex:1">${ic('list',18)} توزيع IP على الأجهزة</button><button class="btn soft" id="dScanAll" style="flex:1">${ic('pulse',18)} فحص اتصال الكل</button><button class="btn soft" id="dLan" style="flex:1">${ic('search',18)} مسح الشبكة</button></div>
+  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dScanAll" style="flex:1">${ic('pulse',18)} فحص اتصال الكل</button><button class="btn soft" id="dLan" style="flex:1">${ic('search',18)} مسح الشبكة</button></div>
   <div class="seg" id="dfil" style="margin-bottom:12px">${[['all','الكل'],['on','متصل'],['blocked','محظور'],['new','جديد'],['scanned','من المسح'],['wifi24','2.4 غيغاهرتز']].map(([k,l])=>`<button data-f="${k}" class="${ST.filter===k?'on':''}">${l}</button>`).join('')}</div>
-  <div class="card" style="padding:8px"><div class="dlist" id="dl"></div></div>
-  <div id="dCapNote"></div>`,
+  <div class="card" style="padding:6px"><div class="dlist" id="dl"></div></div>
+  <div id="dCapNote"></div></div>`,
  mount(){
+  const showT=()=>{const ip=ST.dvt==='ip';$('#dvIp').classList.toggle('hide',!ip);$('#dvList').classList.toggle('hide',ip);if(ip)ipView($('#dvIp')).catch(e=>{if(e.message!=='auth')$('#dvIp').innerHTML=`<div class="alertc r">${esc(e.message)}</div>`})};
+  $('#dvTab').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.dvt=b.dataset.t;$('#dvTab').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));showT()};if(ST.dvt==='ip')showT();
   $('#dq').oninput=e=>{ST.q=e.target.value;V.devices.update()};
-  $('#dPlan').onclick=ipPlanSheet;
   $('#dLan').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='يمسح الشبكة… (حتى دقيقة)';try{const r=await api('/api/lanscan',{body:{}});const d=await api('/api/devices?fresh=1');ST.devices=d.devices;V.devices.update();toast(`اكتمل المسح — ${ST.devices.length} جهاز`)}catch(err){toast(err.message)}b.disabled=false;b.innerHTML=ic('search',18)+' مسح الشبكة'};
   $('#dScanAll').onclick=async e=>{const b=e.currentTarget;b.disabled=true;const L=ST.devices.filter(d=>d.ip&&!d.blocked);let n=0,on=0;ST.chk=ST.chk||{};
     for(const d of L){try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk[d.ip]=r;if(r.online)on++}catch(err){}n++;b.textContent=`يفحص ${n}/${L.length}…`;V.devices.update()}
@@ -599,8 +674,8 @@ function devSheet(mac){
    <label class="f" for="sAlias">اسم مخصص</label><input id="sAlias" value="${esc(d.alias||'')}" placeholder="مثلاً: جهاز المعمل 1">
    <label class="f" for="sKind">النوع</label><select id="sKind">${Object.entries(KIND).map(([k,l])=>`<option value="${k}" ${d.kind===k?'selected':''}>${l}</option>`).join('')}</select>
    <button class="btn soft wide" id="sSave" style="margin-top:10px">حفظ الاسم والنوع</button>
-   <div class="${ST.caps.static===false||caps().static===false?'hide':''}"><h3 style="font-size:16px;margin:20px 0 6px">IP ثابت (يدوي)</h3>
-   <p class="muted" style="margin:0 0 8px">يحجز الراوتر هذا العنوان لهذا الجهاز دائماً${dh?` — داخل نطاق <span class="num">${esc(dh.start)} – ${esc(dh.end)}</span> أو خارجه ضمن الشبكة`:''}.</p>
+   <div><h3 class="h3">عنوان IP يدوي</h3>
+   <p class="muted" style="margin:0 0 8px">${caps().static===false?'يُثبَّت داخل الكمبيوتر إذا كان عليه العميل':'يحجزه الراوتر لهذا الجهاز دائماً، ويُثبَّت داخل الكمبيوتر إن كان عليه العميل'}${dh?` — داخل نطاق <span class="num">${esc(dh.start)} – ${esc(dh.end)}</span> أو خارجه ضمن الشبكة`:''}.</p>
    <div class="row" style="padding:0;gap:8px"><input id="sIp" dir="ltr" class="num" value="${esc(d.static?d.static.ip:d.ip||'')}" placeholder="192.168.8.50" inputmode="decimal">
      <button class="btn acc" id="sIpSave">حجز</button>${d.static?'<button class="btn soft" id="sIpDel">إلغاء</button>':''}</div></div>
    <div class="${caps().limits?'':'hide'}"><h3 style="font-size:16px;margin:20px 0 6px">حد السرعة لهذا الجهاز</h3>
@@ -617,8 +692,8 @@ function devSheet(mac){
    const wb=b.querySelector('#sWol');if(wb)wb.onclick=async()=>{try{await api('/api/wol',{body:{mac:d.mac}});toast('أُرسل أمر التشغيل — يعمل إذا كانت خاصية Wake-on-LAN مفعّلة في الجهاز',5000)}catch(e){toast(e.message)}};
    b.querySelector('#sChk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk=ST.chk||{};ST.chk[d.ip]=r;showChk(r)}catch(err){toast(err.message)}btn.disabled=false};
    b.querySelector('#sSave').onclick=async()=>{try{await api('/api/devices/meta',{body:{mac,alias:$('#sAlias').value.trim(),kind:$('#sKind').value}});Object.assign(d,{alias:$('#sAlias').value.trim(),kind:$('#sKind').value});toast('تم الحفظ');closeSheet();update()}catch(e){toast(e.message)}};
-   b.querySelector('#sIpSave').onclick=async()=>{try{await api('/api/devices/static',{body:{mac,ip:$('#sIp').value.trim(),name:devName(d)}});toast('تم حجز IP ثابت — يُطبّق عند إعادة اتصال الجهاز');closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
-   const del=b.querySelector('#sIpDel');if(del)del.onclick=async()=>{try{await api('/api/devices/static',{body:{mac,ip:'',name:devName(d)}});toast('تم إلغاء IP الثابت');closeSheet();refresh(true)}catch(e){toast(e.message)}};
+   b.querySelector('#sIpSave').onclick=async()=>{try{const r=await api('/api/ipmap',{body:{items:[{mac,ip:$('#sIp').value.trim(),name:devName(d),router:caps().static!==false,device:true}]}});if(r.problems&&r.problems.length)throw new Error(r.problems.join('، '));toast('تم حفظ العنوان — يُطبّق خلال دقيقتين أو عند إعادة اتصال الجهاز',4500);closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
+   const del=b.querySelector('#sIpDel');if(del)del.onclick=async()=>{try{await api('/api/ipmap',{body:{items:[{mac,ip:''}]}});toast('رجع العنوان للتلقائي');closeSheet();refresh(true)}catch(e){toast(e.message)}};
    b.querySelector('#sBlk').onclick=async()=>{
      if(!d.blocked&&!(await confirmSheet('حظر «'+devName(d)+'»؟','سينقطع اتصاله بالشبكة فوراً، ولن يستطيع الاتصال حتى تفك الحظر.','حظر')))return;
      try{await api('/api/devices/block',{body:{mac,name:devName(d),block:!d.blocked}});toast(d.blocked?'تم فك الحظر':'تم حظر الجهاز');closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
@@ -717,6 +792,10 @@ const ISUB={
      :`${steps}${!X.installed?`<button class="btn acc wide" id="rInst" style="margin-top:8px">تثبيت ${P==='ngrok'?'ngrok':'أداة Cloudflare'}</button>`:`<button class="btn acc wide" id="rStart" style="margin-top:8px" ${P==='ngrok'&&!X.configured?'disabled':''}>تشغيل الرابط</button>`}`}
     <div class="row" style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><div style="flex:1"><b>تشغيل تلقائي</b><div class="muted">يفتح الرابط وحده كلما اشتغل البرنامج على السيرفر.</div></div><input type="checkbox" class="sw" id="rAuto" ${R.auto?'checked':''} aria-label="تشغيل تلقائي"></div>
     ${X.error?`<div class="alertc r" style="margin-top:10px">${esc(X.error)}</div>`:''}${R.remote_now?'<div class="alertc a" style="margin-top:10px">أنت متصل الآن من خارج الشبكة.</div>':''}</div>
+   ${X.running||X.domain?`<div class="card"><h2>${ic('iphone',18)} النسخة السحابية — أيقونة على أي جهاز</h2>
+    <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"><img src="${QR(X.url||('https://'+X.domain))}" alt="" style="width:132px;height:132px;border-radius:12px;background:#fff;padding:6px;flex:none">
+    <ol class="steps" style="flex:1;min-width:200px"><li><b>آيفون:</b> امسح الرمز ← افتح في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية».</li><li><b>أندرويد:</b> افتح في Chrome ← ⋮ ← «إضافة إلى الشاشة الرئيسية» (أو تطبيق NetCenter).</li><li><b>كمبيوتر:</b> افتح الرابط في Edge/Chrome ← زر «تثبيت التطبيق» في شريط العنوان.</li></ol></div>
+    <p class="muted" style="margin:8px 0 0">تعمل من أي مكان طالما البرنامج يعمل على كمبيوتر الشبكة. في أول فتح يعرض ngrok صفحة تنبيه: اضغط «Visit Site» مرة واحدة.</p></div>`:''}
    <div class="card"><h2>${ic('lock',20)} الحماية من الإنترنت</h2>
     <div class="row"><span class="k">رمز المسؤول 6 أرقام أو أكثر</span>${R.pin_strong?'<span class="badge g">✓</span>':'<span class="badge r">مطلوب قبل التشغيل</span>'}</div>
     <div class="row"><span class="k">قفل بعد 3 محاولات خاطئة لمدة 15 دقيقة</span><span class="badge g">✓</span></div>
@@ -753,92 +832,109 @@ const ISUB={
 };
 
 /* ---------------- SERVER */
-const SUBS=[['wg','مجموعة العمل'],['shares','المشاركات'],['printers','الطابعات'],['services','الخدمات'],['files','صفحة الملفات']];
+const SUBS=[['pcs','الأجهزة والمجموعة'],['shares','المجلدات المشتركة'],['printers','الطابعات'],['apps','البرامج وقواعد البيانات'],['services','الخدمات'],['files','صفحة الملفات']];
 V.server={
- html:()=>`<div class="seg" id="subs" style="margin-bottom:14px">${SUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.sub||'wg')===k?'on':''}">${l}</button>`).join('')}</div><div id="srvBody"><p class="muted">جارٍ القراءة…</p></div>`,
+ html:()=>`<div class="seg" id="subs" style="margin-bottom:14px">${SUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.sub||'pcs')===k?'on':''}">${l}</button>`).join('')}</div><div id="srvBody"><p class="muted">جارٍ القراءة…</p></div>`,
  mount(){$('#subs').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.sub=b.dataset.s;document.querySelectorAll('#subs button').forEach(x=>x.classList.toggle('on',x===b));loadSub()};loadSub()}
 };
-async function loadSub(){const k=ST.sub||'wg',el=$('#srvBody');if(!el)return;try{await SUB[k](el)}catch(e){if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`}}
+async function loadSub(){const k=(SUB[ST.sub]?ST.sub:'pcs'),el=$('#srvBody');if(!el)return;try{await SUB[k](el)}catch(e){if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`}}
 const adminNote=i=>i&&i.windows&&!i.admin?`<div class="alertc a"><div><b>البرنامج لا يعمل بصلاحية المسؤول</b>إنشاء المشاركات وتجهيز الخدمات يحتاجها: شغّله بـ <span class="num">Start-NetCenter-Admin.bat</span></div></div>`:'';
 const SUB={
- async wg(el){
-  const W=await api('/api/workgroup'),w=W.wg,si=W.server||{};
+ async pcs(el){
+  const F=await api('/api/fleet'),w=F.wg,si=F.server||{};ST.fleet=F;
+  const off=F.agents.filter(a=>!a.online).length,pend=F.agents.filter(a=>a.restart).length;
   el.innerHTML=`${adminNote(si)}
-   <div class="card"><h2>${ic('users',20)} مجموعة العمل <span class="r">${esc(si.name||'')}</span></h2>
-    <div class="row" style="gap:8px;padding:0"><input id="wName" dir="ltr" class="num" value="${esc(w.name)}" aria-label="اسم مجموعة العمل"><button class="btn soft" id="wSave">حفظ</button></div>
-    <div class="row"><span class="k">السيرفر الآن في: <b class="num">${esc(si.workgroup||'–')}</b></span>${si.workgroup&&si.workgroup.toUpperCase()===w.name?'<span class="badge g">مطابق</span>':`<button class="btn sm acc" id="wSrv">ضمّ السيرفر</button>`}</div></div>
-   <div class="card" style="text-align:center"><h2 style="justify-content:center">ربط الأجهزة بضغطة</h2>
-    <p class="muted" style="margin:0 0 10px">افتح هذا الرابط من كل كمبيوتر في الشبكة ← «تنزيل ملف الربط» ← شغّله. ينضم لمجموعة العمل، ويتصل بالطابعات والمجلدات أدناه، ويرسل تقريراً هنا.</p>
-    <img class="qr" src="${QR(w.join_url.replace(/^https?:\/\/[^/]+/,''))}" alt="رمز QR لرابط الربط"><p class="num" style="font-weight:600;margin:10px 0;word-break:break-all">${esc(w.join_url)}</p>
-    <div class="btns" style="justify-content:center"><button class="btn soft" id="wCopy">نسخ الرابط</button><button class="btn soft" id="wTok">رابط جديد</button></div></div>
-   <div class="card"><h2>${ic('gear',20)} ما يفعله ملف الربط</h2>
-    <b style="font-size:15px">المجلدات المشتركة ← حرف قرص</b>
-    ${W.shares.length?W.shares.map(n=>{const d=w.drives.find(x=>x.share===n);return `<div class="row"><input type="checkbox" class="sw" data-dr="${esc(n)}" ${d?'checked':''} aria-label="${esc(n)}"><span class="k">${esc(n)}</span><select data-dl="${esc(n)}" style="width:80px;flex:none">${'ZYXWVUTSRQPONMLKHG'.split('').map(L=>`<option ${d&&d.letter===L?'selected':''}>${L}</option>`).join('')}</select></div>`}).join(''):'<p class="muted">لا توجد مشاركات بعد — أنشئها من «المشاركات».</p>'}
-    <b style="font-size:15px;display:block;margin-top:12px">الطابعات المشتركة ← توصيلها بالأجهزة</b>
-    ${W.printers.length?W.printers.map(p=>`<div class="row"><input type="checkbox" class="sw" data-pr="${esc(p.share)}" ${w.printers.includes(p.share)?'checked':''} aria-label="${esc(p.name)}"><span class="k">${esc(p.name)}</span><label class="muted" style="display:flex;gap:6px;align-items:center"><input type="radio" name="dp" value="${esc(p.share)}" ${w.default_printer===p.share?'checked':''}>افتراضية</label></div>`).join(''):'<p class="muted">لا توجد طابعات مشتركة — شاركها من «الطابعات».</p>'}
-    <div class="row" style="border-top:1px solid var(--line);margin-top:8px;padding-top:12px"><div style="flex:1"><b>تثبيت IP من «توزيع IP»</b><div class="muted">يثبّت ملف الربط العنوان المخطط على الجهاز، ويرجع للتلقائي إذا فقد الاتصال. لراوترات لا تدعم الحجز.</div></div><input type="checkbox" class="sw" id="wStatic" ${w.static?'checked':''} aria-label="تثبيت IP"></div>
-    <b style="font-size:15px;display:block;margin-top:14px">برامج مشتركة على السيرفر ← اختصار على سطح مكتب كل جهاز</b>
-    <p class="muted" style="margin:2px 0 6px">المسار مثل <span class="num" dir="ltr">\\SERVER\Apps\Accounting\app.exe</span> أو داخل مشاركة <span class="num" dir="ltr">Apps\Accounting\app.exe</span></p>
-    <div id="wApps">${(w.apps||[]).map(a=>`<div class="row" style="gap:6px;padding:4px 0"><input data-an placeholder="اسم البرنامج" value="${esc(a.name)}"><input data-ap dir="ltr" class="num" placeholder="المسار" value="${esc(a.path)}"><button class="btn sm soft" data-x>×</button></div>`).join('')}</div>
-    <button class="btn sm soft" id="wAppAdd">+ برنامج</button>
-    <b style="font-size:15px;display:block;margin-top:14px">قواعد بيانات الشركة ← اتصال ODBC جاهز على كل جهاز</b>
-    <p class="muted" style="margin:2px 0 6px">تستخدمه برامج المحاسبة والمخازن وExcel للاتصال بالقاعدة على السيرفر.</p>
-    <div id="wOdbc">${(w.odbc||[]).map(o=>`<div class="row" style="gap:6px;padding:4px 0"><input data-on placeholder="اسم الاتصال" value="${esc(o.name)}"><input data-os dir="ltr" class="num" placeholder="SERVER\SQLEXPRESS" value="${esc(o.server)}"><input data-od dir="ltr" placeholder="DB" value="${esc(o.db)}"><button class="btn sm soft" data-x>×</button></div>`).join('')}</div>
-    <button class="btn sm soft" id="wOdbcAdd">+ قاعدة بيانات</button>
-    <button class="btn acc wide" id="wOpts" style="margin-top:14px">حفظ</button>
-    ${w.has_user?`<p class="muted" style="margin:10px 0 0">الأجهزة تصل للمشاركات بحساب <b class="num">${esc(w.user)}</b> الذي أنشأه البرنامج على السيرفر.</p>`:''}</div>
-   <div class="card"><h2>${ic('devices',20)} الأجهزة المربوطة <span class="r">${W.agents.length}</span></h2>
-    <button class="btn soft wide" id="wChk" ${W.agents.length?'':'disabled'}>${ic('pulse',18)} فحص اتصالها الآن</button>
-    <div class="dlist" style="margin-top:8px">${W.agents.map(a=>{const st=a.steps||[],ok=st.filter(x=>x.ok).length,C=a.checks||{},L=a.check;
-      return `<button class="drow" data-ag="${esc(a.mac)}"><div class="dic">${ic('pc')}<span class="st ${L?(L.online?'':'off'):''}"></span></div><div class="dmeta"><div class="n">${esc(a.host)}</div>
-       <div class="d"><span class="num">${esc(a.ip||'')}</span><span>· ${ago(a.t)}</span>${ok===st.length?'<span class="badge g">كل الخطوات ✓</span>':`<span class="badge a">${ok}/${st.length}</span>`}${C.smb?'':'<span class="badge r">لا يصل للمشاركة</span>'}${(a.printers||[]).length?`<span class="badge">${a.printers.length} طابعة</span>`:''}${a.restart?'<span class="badge a">يلزم إعادة تشغيل</span>':''}${L&&!L.online?'<span class="badge r">غير متصل الآن</span>':''}</div></div>${ic('chev',18).replace('<svg','<svg class="chev"')}</button>`}).join('')||'<p class="muted" style="text-align:center;padding:16px 0">لم يُربط أي جهاز بعد.</p>'}</div></div>`;
-  $('#wSave').onclick=async()=>{try{await api('/api/workgroup',{body:{name:$('#wName').value}});toast('تم الحفظ');loadSub()}catch(e){toast(e.message)}};
-  const ws=$('#wSrv');if(ws)ws.onclick=async()=>{if(!(await confirmSheet('ضمّ السيرفر لمجموعة '+w.name+'؟','يلزم إعادة تشغيل هذا الكمبيوتر بعدها لإكمال التغيير.','ضمّ',false)))return;try{await api('/api/workgroup/server',{body:{}});toast('تم — أعد تشغيل السيرفر لإكمال الانضمام',5000);loadSub()}catch(e){toast(e.message,5000)}};
+  <div class="card"><h2>${ic('users',18)} مجموعة العمل</h2>
+   <p class="muted" style="margin:-4px 0 10px">الاسم الذي تنضم له كل أجهزة الشبكة لتظهر لبعضها في «الشبكة» وتتبادل الملفات والطابعات.</p>
+   <div class="frow"><input id="wName" dir="ltr" class="num" value="${esc(w.name)}" maxlength="15" aria-label="اسم مجموعة العمل" style="text-transform:uppercase"><button class="btn acc" id="wSave">حفظ وتطبيق على الكل</button></div>
+   <div class="stats"><div><b class="num">${F.total}</b><span>جهاز مُدار</span></div><div><b class="num">${F.wg_ok}</b><span>في ${esc(w.name)}</span></div><div><b class="num ${pend?'warn':''}">${F.restart}</b><span>تنتظر إعادة تشغيل</span></div><div><b class="num">${F.online}</b><span>متصل الآن</span></div></div>
+   <div class="row" style="border-top:1px solid var(--line);margin-top:10px"><span class="k">هذا الكمبيوتر (${esc(si.name||'السيرفر')}): <b class="num">${esc(si.workgroup||'–')}</b></span>${(si.workgroup||'').toUpperCase()===w.name?'<span class="badge g">ضمن المجموعة</span>':`<button class="btn sm soft" id="wSrv">ضمّه</button>`}</div>
+   ${pend?`<button class="btn soft wide" id="wRst" style="margin-top:6px">${ic('power',16)} إعادة تشغيل الأجهزة التي تنتظر (${pend})</button>`:''}</div>
+  <div class="card"><h2>${ic('pc',18)} الأجهزة المُدارة <span class="r">${F.total}</span></h2>
+   ${F.agents.length?`<div class="tbl">${F.agents.map(a=>`<button class="trow" data-ag="${esc(a.mac)}"><span class="st ${a.online?'on':''}"></span>
+     <div class="tc1"><b>${esc(a.host||a.mac)}</b><small class="num">${esc(a.ip||'')}${a.want_ip&&a.want_ip!==a.ip?' → '+esc(a.want_ip):''}</small></div>
+     <div class="tc2">${a.wg_ok?`<span class="badge g">${esc(a.workgroup)}</span>`:`<span class="badge a">${esc(a.workgroup||'؟')}</span>`}${a.restart?'<span class="badge a">إعادة تشغيل</span>':''}${a.legacy?'<span class="badge">ربط قديم</span>':''}${!a.online?'<span class="badge">غير متصل</span>':''}</div>${ic('chev',16)}</button>`).join('')}</div>`
+     :`<p class="muted">لا توجد أجهزة مُدارة بعد. ثبّت العميل على كل كمبيوتر مرة واحدة (الخطوة التالية).</p>`}</div>
+  <div class="card"><h2>${ic('qr',18)} إضافة كمبيوتر</h2>
+   <ol class="steps"><li>على الكمبيوتر الجديد افتح هذا الرابط أو امسح الرمز:<div class="frow" style="margin-top:6px"><input readonly dir="ltr" class="num" value="${esc(w.join_url)}" onclick="this.select()"><button class="btn soft" id="wCopy">نسخ</button></div></li>
+   <li>نزّل <b>NetCenter-Join.bat</b> وشغّله ← «نعم» للمسؤول. مرة واحدة فقط.</li><li>يظهر الجهاز هنا، وكل تغيير لاحق (المجموعة، IP، الطابعات، المجلدات) يصله تلقائياً خلال دقيقتين.</li></ol>
+   <details><summary class="muted">رمز QR وخيارات</summary><img src="${QR(w.join_url)}" alt="" style="width:150px;height:150px;border-radius:12px;background:#fff;padding:6px;margin-top:8px"><br><button class="btn sm soft" id="wTok" style="margin-top:8px">إنشاء رابط جديد (يُبطل القديم)</button></details></div>`;
+  $('#wSave').onclick=async()=>{const n=$('#wName').value.trim().toUpperCase();try{await api('/api/workgroup',{body:{name:n}});toast(`تم — كل الأجهزة تنضم إلى ${n} خلال دقيقتين، ثم تحتاج إعادة تشغيل`,5000);loadSub()}catch(e){toast(e.message)}};
+  const ws=$('#wSrv');if(ws)ws.onclick=async()=>{if(!(await confirmSheet('ضمّ هذا الكمبيوتر إلى '+w.name+'؟','يلزم إعادة تشغيله بعدها.','ضمّ',false)))return;try{await api('/api/workgroup/server',{body:{}});toast('تم — أعد تشغيل هذا الكمبيوتر',5000);loadSub()}catch(e){toast(e.message)}};
+  const wr=$('#wRst');if(wr)wr.onclick=async()=>{if(!(await confirmSheet(`إعادة تشغيل ${pend} جهاز؟`,'يظهر لمستخدم كل جهاز تنبيه، وتتم إعادة التشغيل بعد دقيقة.','إعادة التشغيل')))return;try{await api('/api/fleet/cmd',{body:{type:'restart',macs:'all-pending'}});toast('أُرسل الأمر');loadSub()}catch(e){toast(e.message)}};
   $('#wCopy').onclick=()=>navigator.clipboard.writeText(w.join_url).then(()=>toast('تم النسخ'),()=>toast(w.join_url,6000));
-  $('#wTok').onclick=async()=>{if(!(await confirmSheet('إنشاء رابط ربط جديد؟','الرابط القديم وملفات الربط التي نُزّلت به تتوقف عن إرسال التقارير.','إنشاء')))return;await api('/api/workgroup',{body:{new_token:true}});loadSub()};
-  const rowX=c=>c.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>b.parentElement.remove());rowX(el);
-  $('#wAppAdd').onclick=()=>{$('#wApps').insertAdjacentHTML('beforeend',`<div class="row" style="gap:6px;padding:4px 0"><input data-an placeholder="اسم البرنامج"><input data-ap dir="ltr" class="num" placeholder="المسار"><button class="btn sm soft" data-x>×</button></div>`);rowX($('#wApps'))};
-  $('#wOdbcAdd').onclick=()=>{$('#wOdbc').insertAdjacentHTML('beforeend',`<div class="row" style="gap:6px;padding:4px 0"><input data-on placeholder="اسم الاتصال"><input data-os dir="ltr" class="num" placeholder="SERVER\\SQLEXPRESS" value="${esc((W.server&&W.server.name)||'')}\\SQLEXPRESS"><input data-od dir="ltr" placeholder="DB"><button class="btn sm soft" data-x>×</button></div>`);rowX($('#wOdbc'))};
-  $('#wOpts').onclick=async()=>{const drives=[...el.querySelectorAll('[data-dr]')].filter(x=>x.checked).map(x=>({share:x.dataset.dr,letter:el.querySelector(`[data-dl="${CSS.escape(x.dataset.dr)}"]`).value}));
-    const printers=[...el.querySelectorAll('[data-pr]')].filter(x=>x.checked).map(x=>x.dataset.pr);const dp=(el.querySelector('input[name=dp]:checked')||{}).value||'';
-    try{await api('/api/workgroup',{body:{drives,printers,default_printer:dp,static:$('#wStatic').checked,
-      apps:[...el.querySelectorAll('#wApps .row')].map(r=>({name:r.querySelector('[data-an]').value.trim(),path:r.querySelector('[data-ap]').value.trim()})).filter(a=>a.name&&a.path),
-      odbc:[...el.querySelectorAll('#wOdbc .row')].map(r=>({name:r.querySelector('[data-on]').value.trim(),server:r.querySelector('[data-os]').value.trim(),db:r.querySelector('[data-od]').value.trim()})).filter(o=>o.name&&o.server&&o.db)}});toast('تم الحفظ — ملفات الربط الجديدة تحمل هذه الإعدادات');loadSub()}catch(e){toast(e.message)}};
-  $('#wChk').onclick=async()=>{await api('/api/workgroup/check',{body:{}});toast('تم الفحص');loadSub()};
-  el.querySelectorAll('[data-ag]').forEach(x=>x.onclick=()=>agentSheet(W.agents.find(a=>a.mac===x.dataset.ag)));
+  $('#wTok').onclick=async()=>{if(!(await confirmSheet('إنشاء رابط ربط جديد؟','الأجهزة المثبّت عليها العميل تتوقف عن التواصل حتى يُعاد تشغيل ملف الربط عليها.','إنشاء')))return;await api('/api/workgroup',{body:{new_token:true}});loadSub()};
+  el.querySelectorAll('[data-ag]').forEach(x=>x.onclick=()=>pcSheet(F.agents.find(a=>a.mac===x.dataset.ag)));
  },
  async shares(el){
-  const D=await api('/api/server'),i=D.info;
-  el.innerHTML=`${adminNote(i)}<div class="card"><h2>${ic('share',20)} المجلدات المشتركة على ${esc(i.name)}</h2>
-   ${D.shares.map(s=>`<div class="prn">${ic('files',22)}<div style="flex:1;min-width:0"><b>${esc(s.name)}</b><div class="muted num" style="word-break:break-all">\\\\${esc(i.name)}\\${esc(s.name)}</div><div class="muted" style="font-size:13px">${esc(s.path)} · ${esc(s.access)}</div></div><button class="btn sm soft danger" data-del="${esc(s.name)}">حذف</button></div>`).join('')||'<p class="muted">لا توجد مشاركات.</p>'}</div>
-   <div class="card"><h2>+ مشاركة جديدة</h2>
-    <label class="f" for="shN">الاسم</label><input id="shN" placeholder="مثلاً: المعلمين">
-    <label class="f" for="shP">المجلد على السيرفر</label><input id="shP" dir="ltr" placeholder="يُنشأ تلقائياً إن تركته فارغاً">
-    <label class="f">الصلاحية</label><div class="seg" id="shA"><button data-v="full" class="on">قراءة وكتابة</button><button data-v="read">قراءة فقط</button></div>
-    <label class="f">من يصل إليها</label><div class="seg" id="shW"><button data-v="netshare" class="on">أجهزة الشبكة (حساب المشاركة)</button><button data-v="everyone">الجميع</button></div>
-    <button class="btn acc wide" id="shGo" style="margin-top:14px">إنشاء المشاركة</button>
-    <p class="muted" style="margin:10px 0 0">«أجهزة الشبكة» تنشئ حساباً محلياً على السيرفر، ويحفظه ملف الربط في كل جهاز فيدخل بلا سؤال.</p></div>`;
-  const seg=id=>{$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}};seg('#shA');seg('#shW');
-  const val=id=>$(id).querySelector('.on').dataset.v;
-  $('#shGo').onclick=async()=>{const n=$('#shN').value.trim();if(!n)return toast('اكتب اسم المشاركة');
-    try{const r=await api('/api/server/share',{body:{name:n,path:$('#shP').value.trim(),access:val('#shA'),who:val('#shW')}});toast('تم إنشاء '+r.unc,4500);loadSub()}catch(e){toast(e.message,5000)}};
-  el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!(await confirmSheet('إيقاف مشاركة «'+b.dataset.del+'»؟','تتوقف المشاركة فقط، والملفات تبقى في مجلدها على السيرفر.','إيقاف المشاركة')))return;try{await api('/api/server/share/delete',{body:{name:b.dataset.del}});toast('تم');loadSub()}catch(e){toast(e.message)}});
+  const [D,F]=await Promise.all([api('/api/server'),api('/api/workgroup')]);const i=D.info,w=F.wg;
+  const dr=n=>(w.drives||[]).find(d=>d.share===n);const used=new Set((w.drives||[]).map(d=>d.letter));
+  const letters='STUVWXYZPQRMNKLJHG'.split('');
+  el.innerHTML=`${adminNote(i)}
+  <div class="card"><h2>${ic('share',18)} مجلد مشترك جديد</h2>
+   <p class="muted" style="margin:-4px 0 10px">خطوة واحدة: يُنشأ المجلد على هذا الكمبيوتر ويظهر في كل أجهزة الشبكة كقرص (مثل <b class="num">S:</b>) دون كلمات مرور.</p>
+   <div class="g2"><div><label class="f" for="qN">الاسم</label><input id="qN" placeholder="المعلمين"></div>
+   <div><label class="f" for="qL">حرف القرص على الأجهزة</label><select id="qL"><option value="">بدون قرص</option>${letters.map(L=>`<option ${used.has(L)?'disabled':''} ${L===letters.find(x=>!used.has(x))?'selected':''}>${L}</option>`).join('')}</select></div></div>
+   <label class="f">الصلاحية</label><div class="seg" id="qA"><button data-v="full" class="on">قراءة وكتابة</button><button data-v="read">قراءة فقط</button></div>
+   <details style="margin-top:10px"><summary class="muted">مكان المجلد (اختياري)</summary><input id="qP" dir="ltr" placeholder="D:\\Shared\\Teachers — يُنشأ تلقائياً إن تُرك فارغاً" style="margin-top:8px"></details>
+   <button class="btn acc wide" id="qGo" style="margin-top:12px">إنشاء وتوزيع على الأجهزة</button></div>
+  <div class="card"><h2>${ic('files',18)} المجلدات المشتركة على ${esc(i.name)} <span class="r">${D.shares.length}</span></h2>
+   ${D.shares.length?`<div class="tbl">${D.shares.map(s=>{const d=dr(s.name);return `<div class="trow static"><span class="ico">${ic('files',18)}</span>
+     <div class="tc1"><b>${esc(s.name)}</b><small class="num">\\\\${esc(i.name)}\\${esc(s.name)}</small><small>${esc(s.path||'')}${s.access?' · '+esc(s.access):''}</small></div>
+     <select data-map="${esc(s.name)}" aria-label="حرف القرص" class="mini"><option value="">لا يظهر كقرص</option>${letters.map(L=>`<option value="${L}" ${d&&d.letter===L?'selected':''} ${used.has(L)&&!(d&&d.letter===L)?'disabled':''}>القرص ${L}:</option>`).join('')}</select>
+     <button class="btn sm ghost" data-del="${esc(s.name)}" aria-label="إيقاف المشاركة">${ic('lock',16)}</button></div>`}).join('')}</div>`:'<p class="muted">لا توجد مجلدات مشتركة بعد.</p>'}
+   <p class="muted" style="margin:10px 0 0">الأجهزة التي عليها العميل تحصل على القرص تلقائياً عند الدخول (وكل 10 دقائق). ومن الجوال: «صفحة الملفات».</p></div>`;
+  const seg=id=>{$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}};seg('#qA');
+  $('#qGo').onclick=async e=>{const n=$('#qN').value.trim();if(!n)return toast('اكتب اسم المجلد');const b=e.currentTarget;b.disabled=true;
+    try{const r=await api('/api/shares/quick',{body:{name:n,letter:$('#qL').value,path:$('#qP').value.trim(),access:$('#qA .on').dataset.v}});toast('تم: '+r.unc+($('#qL').value?` ← القرص ${$('#qL').value}: على الأجهزة`:''),5000);loadSub()}catch(x){toast(x.message,5000);b.disabled=false}};
+  el.querySelectorAll('[data-map]').forEach(s=>s.onchange=async()=>{try{await api('/api/shares/map',{body:{share:s.dataset.map,letter:s.value}});toast(s.value?`يظهر كقرص ${s.value}: على الأجهزة`:'لن يظهر كقرص');loadSub()}catch(e){toast(e.message)}});
+  el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!(await confirmSheet('إيقاف مشاركة «'+b.dataset.del+'»؟','تتوقف المشاركة ويُزال القرص من الأجهزة. الملفات تبقى في مكانها.','إيقاف')))return;try{await api('/api/server/share/delete',{body:{name:b.dataset.del}});toast('أُوقفت');loadSub()}catch(e){toast(e.message)}});
  },
  async printers(el){
-  const D=await api('/api/server'),i=D.info;
-  el.innerHTML=`${adminNote(i)}<div class="card"><h2>${ic('printer',20)} طابعات السيرفر</h2>
-   ${D.printers.map(p=>`<div class="prn" style="flex-wrap:wrap">${ic('printer',22)}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="muted" style="font-size:13px">${esc(p.driver)}${p.ip?' · <span class="num">'+esc(p.ip)+'</span>':''} · ${/normal|0/i.test(p.status)||!p.status?'<span style="color:var(--acc)">جاهزة</span>':esc(p.status)}</div>
-     ${p.shared?`<div class="muted num" style="font-size:13px">\\\\${esc(i.name)}\\${esc(p.share)}</div>`:''}<div id="pc-${esc(p.name).replace(/\W/g,'')}"></div></div>
-     ${p.ip?`<button class="btn sm soft" data-ck="${esc(p.ip)}" data-n="${esc(p.name)}">فحص</button>`:''}<label class="muted" style="display:flex;gap:6px;align-items:center">مشاركة<input type="checkbox" class="sw" data-sh="${esc(p.name)}" ${p.shared?'checked':''} aria-label="مشاركة ${esc(p.name)}"></label></div>`).join('')||'<p class="muted">لا توجد طابعات على السيرفر.</p>'}
-   <p class="muted" style="margin:10px 0 0">الطابعة المشتركة توصَّل تلقائياً بكل جهاز يشغّل ملف الربط، ويأخذ تعريفها من السيرفر. ومن الجوال: صفحة الملفات ← طباعة.</p></div>
-   <div class="card"><h2>+ إضافة طابعة شبكية بعنوانها</h2>
-    <div class="row" style="gap:8px;padding:0"><input id="paIp" dir="ltr" class="num" placeholder="192.168.8.50" inputmode="decimal"><input id="paN" placeholder="الاسم"></div>
-    <div class="btns" style="margin-top:8px"><button class="btn soft" id="paChk" style="flex:1">فحص العنوان</button><button class="btn acc" id="paGo" style="flex:1">إضافة للسيرفر</button></div><div id="paR" style="margin-top:8px"></div></div>`;
-  el.querySelectorAll('[data-sh]').forEach(x=>x.onchange=async()=>{try{await api('/api/server/printer',{body:{name:x.dataset.sh,on:x.checked}});toast(x.checked?'تمت المشاركة':'أُلغيت المشاركة')}catch(e){x.checked=!x.checked;toast(e.message,5000)}});
-  const ck=async(ip,box)=>{box.innerHTML='<span class="muted">يفحص…</span>';try{const r=await api('/api/check',{body:{ip}});box.innerHTML=`<span class="badge ${r.online?'g':'r'}">${r.online?'متصلة':'لا تستجيب'}</span> ${r.printer?'<span class="badge g">منفذ الطباعة مفتوح</span>':'<span class="badge a">منفذ الطباعة مغلق</span>'}`}catch(e){box.textContent=e.message}};
-  el.querySelectorAll('[data-ck]').forEach(b=>b.onclick=()=>ck(b.dataset.ck,$('#pc-'+b.dataset.n.replace(/\W/g,''))));
-  $('#paChk').onclick=()=>ck($('#paIp').value.trim(),$('#paR'));
-  $('#paGo').onclick=async()=>{try{const r=await api('/api/server/printer',{body:{add_ip:$('#paIp').value.trim(),name:$('#paN').value.trim()}});toast('أُضيفت — التعريف: '+r.driver,5000);loadSub()}catch(e){toast(e.message,5000)}};
+  const H=await api('/api/printers/hub');ST.prn=H;
+  const tl=t=>t==='all'||!t?'كل الأجهزة':`${t.length} جهاز`;
+  const byIp=Object.fromEntries(H.server.filter(p=>p.ip).map(p=>[p.ip,p]));
+  el.innerHTML=`
+  <div class="card"><h2>${ic('printer',18)} الطابعات الموزّعة على الأجهزة <span class="r">${H.shared.length}</span></h2>
+   ${H.shared.length?`<div class="tbl">${H.shared.map(sh=>{const p=H.server.find(x=>x.share===sh)||{};return `<div class="trow static"><span class="ico">${ic('printer',18)}</span>
+     <div class="tc1"><b>${esc(p.name||sh)}</b><small class="num">\\\\${esc(H.host)}\\${esc(sh)}${p.ip?' · '+esc(p.ip):''}</small><small>${H.default===sh?'<span class="badge g">الافتراضية</span> ':''}${/norm|idle|^3$|^0$/i.test(p.status||'')||!p.status?'':'<span class="badge a">'+esc(p.status)+'</span>'}</small></div>
+     <button class="btn sm soft" data-tg="${esc(sh)}">${tl(H.map[sh])}</button><button class="btn sm ghost" data-pm="${esc(sh)}" aria-label="خيارات">${ic('gear',16)}</button></div>`}).join('')}</div>`:'<p class="muted">لم تُوزَّع أي طابعة بعد. اكتشف طابعات الشبكة بالأسفل أو شارك طابعة موصولة بهذا الكمبيوتر.</p>'}</div>
+  <div class="card"><h2>${ic('search',18)} طابعات الشبكة <span class="r"><button class="btn sm soft" id="pDisc">اكتشاف</button></span></h2>
+   <div id="pFound">${H.found.length?'':'<p class="muted">اضغط «اكتشاف» للبحث عن كل طابعة متصلة بالراوتر (منافذ 9100 / IPP / LPD).</p>'}</div>
+   <details style="margin-top:8px"><summary class="muted">إضافة طابعة بعنوانها يدوياً</summary><div class="frow" style="margin-top:8px"><input id="pIp" dir="ltr" class="num" placeholder="192.168.8.50" inputmode="decimal"><button class="btn soft" id="pIpGo">إضافة</button></div></details></div>
+  <div class="card"><h2>${ic('pc',18)} الطابعات الموصولة بهذا الكمبيوتر</h2>
+   ${H.server.filter(p=>!H.shared.includes(p.share)).map(p=>`<div class="trow static"><span class="ico">${ic('printer',18)}</span><div class="tc1"><b>${esc(p.name)}</b><small>${esc(p.driver||'')}${p.ip?' · <span class="num">'+esc(p.ip)+'</span>':''}</small></div><button class="btn sm soft" data-loc="${esc(p.name)}">توزيع على الأجهزة</button></div>`).join('')||'<p class="muted">لا توجد طابعات أخرى.</p>'}</div>`;
+  const drawFound=L=>{$('#pFound').innerHTML=L.length?`<div class="tbl">${L.map(f=>{const s=byIp[f.ip];return `<div class="trow static"><span class="ico">${ic('printer',18)}</span><div class="tc1"><b>${esc(f.name||f.vendor||'طابعة')}</b><small class="num">${esc(f.ip)}${f.mac?' · '+esc(f.mac):''}</small><small>${f.ports.map(p=>({9100:'RAW 9100',631:'IPP',515:'LPD'}[p]||p)).join(' · ')}</small></div>
+    ${s&&H.shared.includes(s.share)?'<span class="badge g">موزّعة</span>':`<button class="btn sm acc" data-add="${esc(f.ip)}" data-n="${esc(f.name||f.vendor||'')}">إضافة وتوزيع</button>`}</div>`}).join('')}</div>`:'<p class="muted">لم يُعثر على طابعات شبكة. تأكد أن الطابعة مشغّلة ومتصلة بالراوتر.</p>';
+   $('#pFound').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>printerInstallSheet({ip:b.dataset.add,name:b.dataset.n}))};
+  if(H.found.length)drawFound(H.found);
+  $('#pDisc').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='يبحث… (حتى 20 ثانية)';try{const r=await api('/api/printers/discover',{body:{}});H.found=r.found;drawFound(r.found)}catch(x){toast(x.message)}b.disabled=false;b.textContent='اكتشاف'};
+  $('#pIpGo').onclick=()=>{const ip=$('#pIp').value.trim();if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip))return toast('اكتب عنوان IP صحيحاً');printerInstallSheet({ip,name:''})};
+  el.querySelectorAll('[data-loc]').forEach(b=>b.onclick=()=>printerInstallSheet({name:b.dataset.loc,local:true}));
+  el.querySelectorAll('[data-tg]').forEach(b=>b.onclick=()=>targetSheet('توصيل الطابعة إلى',H.map[b.dataset.tg],H.agents,async t=>{await api('/api/printers/assign',{body:{share:b.dataset.tg,targets:t}});toast('تم — تصل الأجهزة خلال دقيقتين');loadSub()}));
+  el.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const sh=b.dataset.pm;openSheet(`<h2 style="font-size:17px;margin:0 0 12px">${esc(sh)}</h2>
+    <button class="btn soft wide" id="pmD">${ic('check',16)} اجعلها الطابعة الافتراضية لكل الأجهزة</button>
+    <button class="btn red wide" id="pmX" style="margin-top:8px">إيقاف توزيعها على الأجهزة</button>`,s=>{
+    s.querySelector('#pmD').onclick=async()=>{await api('/api/printers/assign',{body:{share:sh,default:true}});closeSheet();toast('أصبحت الافتراضية');loadSub()};
+    s.querySelector('#pmX').onclick=async()=>{await api('/api/printers/assign',{body:{share:sh,remove:true}});closeSheet();toast('تُزال من الأجهزة خلال دقيقتين');loadSub()}})});
+ },
+ async apps(el){
+  const W=await api('/api/workgroup'),w=W.wg;
+  el.innerHTML=`<div class="card"><h2>${ic('files',18)} برامج مشتركة على السيرفر</h2>
+    <p class="muted" style="margin:-4px 0 8px">يظهر اختصار البرنامج على سطح مكتب كل جهاز مُدار. المسار مثل <span class="num" dir="ltr">\\\\SERVER\\Apps\\Acc\\app.exe</span> أو داخل مشاركة <span class="num" dir="ltr">Apps\\Acc\\app.exe</span></p>
+    <div id="wApps">${(w.apps||[]).map(a=>`<div class="frow"><input data-an placeholder="اسم البرنامج" value="${esc(a.name)}"><input data-ap dir="ltr" class="num" placeholder="المسار" value="${esc(a.path)}"><button class="btn sm ghost" data-x aria-label="حذف">×</button></div>`).join('')}</div>
+    <button class="btn sm soft" id="wAppAdd">+ برنامج</button></div>
+   <div class="card"><h2>${ic('db',18)} قواعد بيانات الشركة (ODBC)</h2>
+    <p class="muted" style="margin:-4px 0 8px">اتصال جاهز على كل جهاز تستخدمه برامج المحاسبة والمخازن وExcel.</p>
+    <div id="wOdbc">${(w.odbc||[]).map(o=>`<div class="frow"><input data-on placeholder="اسم الاتصال" value="${esc(o.name)}"><input data-os dir="ltr" class="num" placeholder="SERVER\\SQLEXPRESS" value="${esc(o.server)}"><input data-od dir="ltr" placeholder="DB" value="${esc(o.db)}"><button class="btn sm ghost" data-x aria-label="حذف">×</button></div>`).join('')}</div>
+    <button class="btn sm soft" id="wOdbcAdd">+ قاعدة بيانات</button></div>
+   <button class="btn acc wide" id="wOpts">حفظ وتطبيق على الأجهزة</button>`;
+  const rowX=c=>c.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>b.parentElement.remove());rowX(el);
+  $('#wAppAdd').onclick=()=>{$('#wApps').insertAdjacentHTML('beforeend',`<div class="frow"><input data-an placeholder="اسم البرنامج"><input data-ap dir="ltr" class="num" placeholder="المسار"><button class="btn sm ghost" data-x>×</button></div>`);rowX($('#wApps'))};
+  $('#wOdbcAdd').onclick=()=>{$('#wOdbc').insertAdjacentHTML('beforeend',`<div class="frow"><input data-on placeholder="اسم الاتصال"><input data-os dir="ltr" class="num" placeholder="SERVER\\\\SQLEXPRESS"><input data-od dir="ltr" placeholder="DB"><button class="btn sm ghost" data-x>×</button></div>`);rowX($('#wOdbc'))};
+  $('#wOpts').onclick=async()=>{try{await api('/api/workgroup',{body:{
+      apps:[...el.querySelectorAll('#wApps .frow')].map(r=>({name:r.querySelector('[data-an]').value.trim(),path:r.querySelector('[data-ap]').value.trim()})).filter(a=>a.name&&a.path),
+      odbc:[...el.querySelectorAll('#wOdbc .frow')].map(r=>({name:r.querySelector('[data-on]').value.trim(),server:r.querySelector('[data-os]').value.trim(),db:r.querySelector('[data-od]').value.trim()})).filter(o=>o.name&&o.server&&o.db)}});toast('تم — يصل للأجهزة خلال دقيقتين');loadSub()}catch(e){toast(e.message)}};
  },
  async services(el){
   const D=await api('/api/server'),R0=D.roles,i=D.info;
@@ -897,6 +993,76 @@ const SUB={
   $('#fSave').onclick=async()=>{try{await api('/api/settings',{body:{share_dir:$('#fDir').value.trim(),share_pin:$('#fPin').value.trim(),share_upload:$('#fUp').checked}});toast('تم الحفظ')}catch(e){toast(e.message)}};
  }
 };
+/* ============================================================ fleet helpers */
+function targetSheet(title,cur,agents,onSave){
+  const all=cur==='all'||!cur;const sel=new Set(all?[]:cur);
+  openSheet(`<h2 style="font-size:17px;margin:0 0 10px">${esc(title)}</h2>
+   <div class="seg" id="tgM"><button data-v="all" class="${all?'on':''}">كل الأجهزة</button><button data-v="some" class="${all?'':'on'}">أجهزة محددة</button></div>
+   <div id="tgL" class="${all?'hide':''}" style="margin-top:10px;max-height:46vh;overflow:auto">${agents.length?agents.map(a=>`<label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" value="${esc(a.mac)}" ${sel.has(a.mac)?'checked':''}><span class="st ${a.online?'on':''}"></span><span style="flex:1">${esc(a.host||a.mac)}</span></label>`).join(''):'<p class="muted">لا توجد أجهزة مُدارة بعد.</p>'}</div>
+   <button class="btn acc wide" id="tgGo" style="margin-top:12px">حفظ</button>`,s=>{
+   s.querySelector('#tgM').onclick=e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('#tgM button').forEach(x=>x.classList.toggle('on',x===b));s.querySelector('#tgL').classList.toggle('hide',b.dataset.v==='all')};
+   s.querySelector('#tgGo').onclick=async()=>{const m=s.querySelector('#tgM .on').dataset.v;const t=m==='all'?'all':[...s.querySelectorAll('#tgL input:checked')].map(x=>x.value);try{await onSave(t);closeSheet()}catch(e){toast(e.message)}};
+  });
+}
+function printerInstallSheet(o){
+  const H=ST.prn||{agents:[]};
+  openSheet(`<h2 style="font-size:17px;margin:0 0 4px">${o.local?'توزيع الطابعة':'إضافة طابعة الشبكة'}</h2><p class="muted" style="margin:0 0 10px">${o.ip?`<span class="num">${esc(o.ip)}</span> · `:''}تُضاف للسيرفر وتُشارك، ثم تتوصل تلقائياً بالأجهزة ومعها التعريف.</p>
+   <label class="f" for="piN">اسم الطابعة</label><input id="piN" value="${esc(o.name||'')}" ${o.local?'readonly':''} placeholder="طابعة المكتبة">
+   <label class="f">تُوصل إلى</label><div class="seg" id="piT"><button data-v="all" class="on">كل الأجهزة</button><button data-v="some">أجهزة محددة</button></div>
+   <div id="piL" class="hide" style="max-height:30vh;overflow:auto;margin-top:6px">${H.agents.map(a=>`<label class="row" style="gap:10px"><input type="checkbox" value="${esc(a.mac)}"><span style="flex:1">${esc(a.host||a.mac)}</span></label>`).join('')||'<p class="muted">لا توجد أجهزة مُدارة.</p>'}</div>
+   <label class="row" style="gap:10px;margin-top:6px"><input type="checkbox" id="piD"><span>اجعلها الطابعة الافتراضية</span></label>
+   <button class="btn acc wide" id="piGo" style="margin-top:10px">إضافة وتوزيع</button><div id="piR" class="muted" style="margin-top:8px"></div>`,s=>{
+   s.querySelector('#piT').onclick=e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('#piT button').forEach(x=>x.classList.toggle('on',x===b));s.querySelector('#piL').classList.toggle('hide',b.dataset.v==='all')};
+   s.querySelector('#piGo').onclick=async e=>{const b=e.currentTarget;b.disabled=true;s.querySelector('#piR').textContent='يضيف الطابعة ويثبّت التعريف…';
+     const t=s.querySelector('#piT .on').dataset.v==='all'?'all':[...s.querySelectorAll('#piL input:checked')].map(x=>x.value);
+     try{const r=await api('/api/printers/install',{body:{ip:o.ip||'',name:s.querySelector('#piN').value.trim()||o.name,targets:t,default:s.querySelector('#piD').checked}});closeSheet();toast('تمت الإضافة'+(r.driver?' — التعريف: '+r.driver:'')+' — تصل الأجهزة خلال دقيقتين',6000);ST.sub='printers';loadSub()}catch(x){s.querySelector('#piR').textContent=x.message;b.disabled=false}};
+  });
+}
+function pcSheet(a){if(!a)return;
+  const st=(a.steps||[]);
+  openSheet(`<div class="row" style="padding:0 0 8px"><span class="dic sm">${ic('pc',20)}</span><div style="flex:1"><h2 style="font-size:17px;margin:0">${esc(a.host||a.mac)}</h2><div class="muted" style="font-size:13px">${a.online?'متصل':'غير متصل · '+ago(a.seen)} · ${esc(a.os||'')}</div></div></div>
+   <div class="kv"><span>IP</span><b class="num">${esc(a.ip||'–')}${a.dhcp===false?' (ثابت)':a.dhcp?' (تلقائي)':''}</b><span>MAC</span><b class="num">${esc(a.mac)}</b><span>مجموعة العمل</span><b>${esc(a.workgroup||'–')}</b>
+    <span>المستخدم</span><b>${esc(a.user||'–')}</b><span>الجهاز</span><b>${esc(a.model||'–')}${a.ram?' · '+a.ram+' GB':''}</b><span>العميل</span><b>${a.legacy?'ربط قديم — شغّل ملف الربط مرة لتثبيت العميل':'نسخة '+esc(a.agent)}</b></div>
+   ${st.length?`<h3 class="h3">آخر تطبيق للإعدادات</h3>${st.map(x=>`<div class="row" style="padding:4px 0"><span class="badge ${x.ok?'g':'a'}">${x.ok?'✓':'!'}</span><span style="flex:1;font-size:14px"><b>${esc(x.name)}</b> <span class="muted">${esc(x.msg)}</span></span></div>`).join('')}`:''}
+   ${(a.printers||[]).length?`<h3 class="h3">الطابعات على الجهاز</h3><p class="muted" style="margin:0">${a.printers.map(p=>esc(p.name)).join(' · ')}</p>`:''}
+   <h3 class="h3">أوامر</h3>
+   <div class="g2"><button class="btn soft" data-c="restart">${ic('power',16)} إعادة تشغيل</button><button class="btn soft" data-c="shutdown">إيقاف تشغيل</button><button class="btn soft" data-c="flushdns">تحديث الشبكة</button><button class="btn soft" data-c="apply">إعادة تطبيق الإعدادات</button></div>
+   <div class="frow" style="margin-top:8px"><input id="pcN" dir="ltr" class="num" placeholder="اسم جديد للجهاز" maxlength="15" style="text-transform:uppercase"><button class="btn soft" id="pcRn">تغيير الاسم</button></div>
+   <button class="btn sm ghost" id="pcX" style="margin-top:12px;color:var(--red)">إزالة من القائمة</button>`,s=>{
+   s.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{const c=b.dataset.c;if((c==='restart'||c==='shutdown')&&!(await confirmSheet(b.textContent.trim()+' '+(a.host||'')+'؟','يظهر للمستخدم تنبيه، ويُنفّذ بعد دقيقة.',b.textContent.trim())))return;
+     try{await api('/api/fleet/cmd',{body:{type:c,macs:[a.mac]}});toast('أُرسل الأمر — يُنفّذ خلال دقيقتين');closeSheet()}catch(e){toast(e.message)}});
+   s.querySelector('#pcRn').onclick=async()=>{try{await api('/api/fleet/cmd',{body:{type:'rename',macs:[a.mac],name:s.querySelector('#pcN').value}});toast('أُرسل — يلزم إعادة تشغيل الجهاز');closeSheet()}catch(e){toast(e.message)}};
+   s.querySelector('#pcX').onclick=async()=>{await api('/api/workgroup/forget',{body:{mac:a.mac}});closeSheet();loadSub()};
+  });
+}
+/* ============================================================ IP manager */
+async function ipView(el){
+  const D=await api('/api/ipmap');ST.ipm=D;
+  const dh=D.dhcp||{};const K={pc:'pc',printer:'printer',phone:'phone',iphone:'iphone',tv:'tv',camera:'camera',router:'router'};
+  el.innerHTML=`<div class="card"><h2>${ic('list',18)} عناوين IP <span class="r num">${esc(D.gateway)} /${D.prefix}</span></h2>
+   <p class="muted" style="margin:-4px 0 10px">اكتب أي عنوان تريده لأي جهاز. يُطبَّق بطريقتين: <b>حجز في الراوتر</b> (لكل الأجهزة، يعمل مع هواوي وميكروتك) و<b>تثبيت داخل الكمبيوتر</b> (للأجهزة التي عليها العميل).${dh.start?` نطاق التوزيع التلقائي في الراوتر: <span class="num">${esc(dh.start)} – ${esc(dh.end)}</span>.`:''}</p>
+   <div class="btns" style="margin-bottom:10px"><button class="btn sm soft" id="ipAuto">${ic('bolt',16)} اقتراح توزيع تلقائي</button><button class="btn sm soft" id="ipAdd">+ جهاز بعنوان MAC</button></div>
+   <div class="iptbl" id="ipT"></div>
+   <p class="muted" id="ipMsg" style="margin:8px 0 0"></p><button class="btn acc wide" id="ipSave" style="margin-top:8px">حفظ وتطبيق</button></div>`;
+  const draw=()=>{$('#ipT').innerHTML=`<div class="iph"><span>الجهاز</span><span>الحالي</span><span>العنوان المطلوب</span><span>التطبيق</span></div>`+D.rows.map((r,i)=>{const p=r.problems||[];return `<div class="ipr ${p.length?'bad':''}" data-i="${i}">
+     <div class="c1"><span class="ico">${ic(K[r.kind]||'other',16)}</span><div><b>${esc(r.name||r.vendor||'جهاز')}</b><small class="num">${esc(r.mac)}</small></div></div>
+     <div class="c2 num">${esc(r.ip||'–')}${r.reserved?'<small>محجوز</small>':''}</div>
+     <div class="c3"><input class="num" dir="ltr" inputmode="decimal" data-ip value="${esc(r.want||'')}" placeholder="تلقائي">${p.length?`<small class="err">${p.map(esc).join('، ')}</small>`:''}</div>
+     <div class="c4">${D.canReserve?`<label title="حجز في الراوتر"><input type="checkbox" data-rt ${r.want?(r.via_router?'checked':''):'checked'}> راوتر</label>`:''}${r.agent?`<label title="تثبيت داخل الكمبيوتر"><input type="checkbox" data-dv ${r.want?(r.via_device?'checked':''):'checked'}> داخل الجهاز</label>`:(D.canReserve?'':'<small class="muted">يحتاج العميل</small>')}</div></div>`}).join('');
+   $('#ipT').querySelectorAll('[data-ip]').forEach(inp=>inp.oninput=()=>{const v=inp.value.trim();inp.classList.toggle('inv',!!v&&!/^(\d{1,3}\.){3}\d{1,3}$/.test(v));const dup=v&&[...$('#ipT').querySelectorAll('[data-ip]')].filter(x=>x!==inp&&x.value.trim()===v).length;inp.classList.toggle('dup',!!dup)})};
+  draw();
+  $('#ipAuto').onclick=async()=>{try{const P=await api('/api/ipplan');const m=Object.fromEntries(P.plan.map(x=>[x.mac,x.ip]));$('#ipT').querySelectorAll('.ipr').forEach(row=>{const r=D.rows[+row.dataset.i];const inp=row.querySelector('[data-ip]');if(m[r.mac]&&!inp.value)inp.value=m[r.mac]});
+    $('#ipMsg').textContent=`اقتراح: السيرفرات ${P.ranges.servers.join('–')} · الطابعات ${P.ranges.printers.join('–')} · الكمبيوترات ${P.ranges.pcs.join('–')} — راجع ثم احفظ`}catch(e){toast(e.message)}};
+  $('#ipAdd').onclick=()=>{openSheet(`<h2 style="font-size:17px;margin:0 0 10px">جهاز غير ظاهر</h2><p class="muted">لطابعة أو جهاز مطفأ الآن: اكتب عنوان MAC (على ملصق الجهاز) والعنوان المطلوب.</p>
+     <label class="f" for="amN">الاسم</label><input id="amN" placeholder="طابعة الإدارة"><label class="f" for="amM">MAC</label><input id="amM" dir="ltr" class="num" placeholder="AA:BB:CC:DD:EE:FF"><label class="f" for="amI">IP</label><input id="amI" dir="ltr" class="num" placeholder="192.168.8.60">
+     <button class="btn acc wide" id="amGo" style="margin-top:12px">حفظ</button>`,s=>s.querySelector('#amGo').onclick=async()=>{try{const r=await api('/api/ipmap',{body:{items:[{mac:s.querySelector('#amM').value,ip:s.querySelector('#amI').value.trim(),name:s.querySelector('#amN').value.trim(),router:true}]}});if(r.problems&&r.problems.length)return toast(r.problems.join('، '),5000);closeSheet();ipView(el)}catch(e){toast(e.message)}})};
+  $('#ipSave').onclick=async e=>{const items=[];let bad=0;
+    $('#ipT').querySelectorAll('.ipr').forEach(row=>{const r=D.rows[+row.dataset.i];const v=row.querySelector('[data-ip]').value.trim();const rt=row.querySelector('[data-rt]'),dv=row.querySelector('[data-dv]');
+      if(v&&!/^(\d{1,3}\.){3}\d{1,3}$/.test(v)){bad++;return}
+      const ch=v!==(r.want||'')||(rt&&rt.checked!==!!r.via_router&&v)||(dv&&dv.checked!==!!r.via_device&&v);if(ch)items.push({mac:r.mac,ip:v,name:r.name,router:rt?rt.checked:false,device:dv?dv.checked:false})});
+    if(bad)return toast('صحّح العناوين المظللة');if(!items.length)return toast('لا توجد تغييرات');
+    const b=e.currentTarget;b.disabled=true;try{const r=await api('/api/ipmap',{body:{items}});toast(`حُفظ ${r.saved} عنوان`+(r.router_error?' — خطأ الراوتر: '+r.router_error:'')+(r.problems.length?' — '+r.problems.join('، '):''),6000);ipView(el)}catch(x){toast(x.message);b.disabled=false}};
+}
 async function runRole(body){
   try{const r=await api('/api/server/role',{body});const box=$('#job');
     for(;;){const J=await api('/api/job/'+r.job);if(!$('#job'))return;
@@ -916,7 +1082,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['cafe','نت كافيه'],['web','أدوات الويب'],['remote','الوصول البعيد'],['block','حجب المواقع']];
+const ISUBS=[['signal','الإشارة والترددات'],['cafe','نت كافيه'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">
@@ -1022,6 +1188,7 @@ function installCard(url){
 /* ---------------- MORE */
 V.more={
  html:()=>`
+  <button class="card trow" id="mCloud" style="width:100%;margin-bottom:10px"><span class="ico">${ic('internet',18)}</span><div class="tc1"><b>النسخة السحابية</b><small>رابط ثابت وأيقونة تفتح البرنامج من أي مكان</small></div>${ic('chev',16)}</button>
   <div class="card ${caps().wifi===false?'hide':''}"><h2>${ic('wifi',20)} الواي فاي <span class="r" id="mSsid"></span></h2>
    <div class="row"><div style="flex:1"><b>شبكة 2.4 غيغاهرتز</b><div class="muted">مدى أبعد، سرعة أقل</div></div><input type="checkbox" class="sw" id="r24" aria-label="شبكة 2.4"></div>
    <div class="row"><div style="flex:1"><b>شبكة 5 غيغاهرتز</b><div class="muted">أسرع، مدى أقصر</div></div><input type="checkbox" class="sw" id="r5" aria-label="شبكة 5"></div>
@@ -1064,7 +1231,7 @@ V.more={
    ${/NetCenterApp/.test(navigator.userAgent)?`<button class="btn soft wide" style="margin-top:16px" onclick="location.href='http://localhost/?pick=1'">${ic('router',18)} تبديل الخادم / صفحة الراوتر</button>`:''}
    <div class="btns" style="margin-top:16px"><button class="btn red ${caps().reboot===false?'hide':''}" id="mReboot" style="flex:1">${ic('power',18)} إعادة تشغيل الراوتر</button><button class="btn soft" id="mOut" style="flex:1">خروج</button></div>
    <p class="muted" id="mVer" style="margin:12px 0 0;text-align:center"></p></div>`,
- async mount(){
+ async mount(){const mc=$('#mCloud');if(mc)mc.onclick=()=>{ST.isub='remote';go('internet')};
   const s=await api('/api/settings');$('#mUrl').textContent=s.url;installCard(s.url);
   api('/api/workgroup').then(W=>{const j=$('#joinLink');if(j)j.href=W.wg.join_url.replace(/^https?:\/\/[^/]+/,'')}).catch(()=>{});$('#mVer').textContent='مركز الشبكة '+(ST.state?ST.state.version:'')+' · '+((ST.status&&ST.status.info&&ST.status.info.name)||'');
   try{const w=await api('/api/wifi');$('#r24').checked=w.radios['2.4'];$('#r5').checked=w.radios['5'];$('#mSsid').textContent=w.ssid}catch(e){}

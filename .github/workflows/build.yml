@@ -23,6 +23,11 @@ jobs:
       - name: Import check
         run: python -c "import netcenter, router, routers_extra, server_tools, agent, desktop; print('ok', netcenter.VERSION)"
         env: { NETCENTER_DATA: '${{ runner.temp }}\ncdata' }
+      - name: Check agent PowerShell scripts parse
+        shell: pwsh
+        run: |
+          python -c "import agent;open('a.ps1','w',encoding='utf-8-sig').write(agent.AGENT_PS);open('u.ps1','w',encoding='utf-8-sig').write(agent.USER_PS);open('i.ps1','w',encoding='utf-8-sig').write(agent.INSTALL_PS)"
+          foreach ($f in 'a.ps1','u.ps1','i.ps1') { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$e); if ($e.Count) { $e | ForEach-Object { "$f :: $($_.Extent.StartLineNumber): $($_.Message)" }; throw "parse errors in $f" } else { "$f OK" } }
       - name: PyInstaller
         run: pyinstaller packaging/netcenter.spec --noconfirm --distpath dist --workpath build
       - name: Smoke test (service mode)
@@ -38,9 +43,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '6.0.0'
+          $env:NC_VERSION = '7.0.0'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-6.0.0.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.0.0.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -64,7 +69,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 600/; s/versionName "1.0"/versionName "6.0.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 700/; s/versionName "1.0"/versionName "7.0.0"/' android/app/build.gradle
           npx cap sync android
       - name: Build signed APK
         env:
@@ -77,13 +82,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-6.0.0.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.0.0.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-6.0.0.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.0.0.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-6.0.0.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.0.0.apk }
 
   release:
     needs: [windows, android]
@@ -99,7 +104,7 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 6.0**
+            **مركز الشبكة NetCenter 7.0**
             - `NetCenter-Setup-*.exe` — مثبّت ويندوز (نافذة البرنامج + خادم يعمل تلقائياً).
             - `NetCenter-Portable-*.zip` — نسخة بدون تثبيت.
             - `NetCenter-*.apk` — تطبيق أندرويد.

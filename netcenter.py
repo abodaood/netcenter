@@ -45,7 +45,7 @@ WEB = APP_DIR / "web"
 DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
-VERSION = "6.0"
+VERSION = "7.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1645,14 +1645,24 @@ def api_agent_report():
     j["t"] = time.time()
     j["mac"] = mac
     j["from"] = request.remote_addr
+    j["seen"] = time.time()
+    done = set(j.pop("done", None) or [])
+    if done and mac in CMDS:
+        CMDS[mac] = [c for c in CMDS[mac] if c["id"] not in done]
+        save_json(CMDS_FILE, CMDS)
+    full = j.pop("full", True)
+    prev = AGENTS.get(mac, {})
+    if not full and prev.get("steps"):
+        j["steps"] = prev["steps"] if not j.get("steps") else j["steps"]
     AGENTS[mac] = j
     save_json(AGENTS_FILE, AGENTS)
     meta = DEVMETA.setdefault(mac, {"first": time.time()})
     if j.get("host") and not meta.get("alias"):
         meta["host"] = j["host"]
     save_json(DEV_FILE, DEVMETA)
-    okc = sum(1 for s in j.get("steps", []) if s.get("ok"))
-    log(f"تقرير ربط من {j.get('host')} ({okc}/{len(j.get('steps', []))} خطوات ناجحة)")
+    if full or not prev:
+        okc = sum(1 for s in j.get("steps", []) if s.get("ok"))
+        log(f"تقرير من {j.get('host')} ({okc}/{len(j.get('steps', []))} ناجحة)")
     return jsonify(ok=True)
 
 
@@ -1739,6 +1749,413 @@ def api_ipplan_apply():
         applied = True
     log(f"توزيع IP على {len(pairs)} جهاز" + (" (حُجزت في الراوتر)" if applied else " (للأجهزة المربوطة بملف الربط)"))
     return jsonify(ok=True, reserved=applied, count=len(pairs))
+
+
+# ============================================================ fleet: persistent agents · IP manager · printers hub · quick shares
+CFG.setdefault("ipmap", {})                      # mac → {ip, name, router, device}
+CFG["wg"].setdefault("printer_map", {})          # printer share → "all" | [macs]
+CMDS_FILE = DATA / "commands.json"
+CMDS = load_json(CMDS_FILE, {})                  # mac → [{id, type, ...}]
+if CFG.get("ipplan_map") and not CFG["ipmap"]:
+    CFG["ipmap"] = {m: {"ip": ip, "name": "", "router": True, "device": bool(CFG["wg"].get("static"))} for m, ip in CFG["ipplan_map"].items()}
+IPRX = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$")
+BS = "\\"
+
+
+def ip_ok(ip) -> bool:
+    m = IPRX.match(str(ip or ""))
+    return bool(m) and all(0 <= int(x) <= 255 for x in m.groups())
+
+
+def ip_int(ip) -> int:
+    a = [int(x) for x in ip.split(".")]
+    return (a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]
+
+
+def net_info():
+    dh = (safe(lambda: S.router.dhcp(), None) if S.router is not None else None) or {}
+    gw = dh.get("routerIp") or R.default_gateway() or ""
+    mask = dh.get("mask") if ip_ok(dh.get("mask")) else "255.255.255.0"
+    prefix = sum(bin(int(x)).count("1") for x in mask.split("."))
+    return gw, mask, prefix, dh
+
+
+def agent_online(a) -> bool:
+    return time.time() - float(a.get("seen") or a.get("t") or 0) < 330
+
+
+def desired_for(mac: str) -> dict:
+    wg = CFG["wg"]
+    host, sip = socket.gethostname(), R.local_ip()
+    pm = wg.get("printer_map", {})
+    printers = [BS * 2 + host + BS + sh for sh in wg.get("printers", []) if pm.get(sh, "all") == "all" or mac in (pm.get(sh) or [])]
+    ip = None
+    e = CFG["ipmap"].get(mac)
+    if e and e.get("device"):
+        gw, mask, prefix, _ = net_info()
+        ip = {"mode": "static", "ip": e["ip"], "prefix": prefix, "gateway": gw, "dns": [gw, "1.1.1.1"]} if e.get("ip") else {"mode": "dhcp"}
+    apps = [{"name": a["name"], "unc": a["path"] if a["path"].startswith(BS * 2) else BS * 2 + host + BS + a["path"].lstrip(BS), "args": a.get("args", "")}
+            for a in wg.get("apps", [])]
+    d = {"workgroup": wg["name"], "ip": ip, "printers": printers, "apps": apps, "odbc": wg.get("odbc", [])}
+    d["hash"] = hashlib.sha1(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    d["commands"] = CMDS.get(mac, [])
+    d["server"] = sip
+    return d
+
+
+def agent_auth():
+    if not hmac.compare_digest(request.args.get("t", ""), CFG["wg"]["token"]):
+        abort(403)
+    return R.norm_mac(request.args.get("mac", "")) or ("HOST-" + re.sub(r"[^\w\-]", "", request.args.get("host", "?"))[:20])
+
+
+@app.get("/api/agent/desired")
+def api_agent_desired():
+    mac = agent_auth()
+    a = AGENTS.setdefault(mac, {"mac": mac, "host": request.args.get("host", ""), "t": time.time()})
+    a["seen"] = time.time()
+    a["from"] = request.remote_addr
+    return jsonify(desired_for(mac))
+
+
+@app.get("/api/agent/user")
+def api_agent_user():
+    mac = agent_auth()
+    wg = CFG["wg"]
+    host, sip = socket.gethostname(), R.local_ip()
+    drives = [{"letter": d["letter"], "unc": BS * 2 + host + BS + d["share"], "unc2": BS * 2 + sip + BS + d["share"], "label": d.get("label") or d["share"]}
+              for d in wg.get("drives", []) if d.get("targets", "all") == "all" or mac in (d.get("targets") or [])]
+    dp = wg.get("default_printer", "")
+    pm = wg.get("printer_map", {})
+    if dp and not (pm.get(dp, "all") == "all" or mac in (pm.get(dp) or [])):
+        dp = ""
+    return jsonify(drives=drives, user=wg["user"] if wg.get("pass_obf") and drives else "", **{"pass": share_pass() if drives else ""},
+                   server=sip, serverName=host, default=dp)
+
+
+def queue_cmd(macs, typ, **kw):
+    for m in macs:
+        CMDS.setdefault(m, []).append({"id": secrets.token_hex(4), "type": typ, **kw})
+        CMDS[m] = CMDS[m][-10:]
+    save_json(CMDS_FILE, CMDS)
+
+
+def demo_agents():
+    if CFG.get("router_url") != "demo" or AGENTS:
+        return
+    now = time.time()
+    for i, (mac, host, ip, wgn, rs) in enumerate([("1A:2B:3C:4D:5E:01", "LAB-PC-01", "192.168.8.101", "SCHOOL", False),
+                                                  ("1A:2B:3C:4D:5E:02", "LAB-PC-02", "192.168.8.102", "SCHOOL", False),
+                                                  ("1A:2B:3C:4D:5E:03", "ADMIN-PC", "192.168.8.120", "WORKGROUP", True),
+                                                  ("1A:2B:3C:4D:5E:04", "LIBRARY-PC", "192.168.8.131", "SCHOOL", False)]):
+        AGENTS[mac] = {"mac": mac, "host": host, "ip": ip, "workgroup": wgn, "restart": rs, "os": "Windows 11 Pro", "model": "Dell OptiPlex 7090",
+                       "user": "SCHOOL\\teacher" if i != 3 else "", "agent": "7.0", "t": now - 60 * i, "seen": now - (900 if i == 3 else 40 * i),
+                       "printers": [{"name": "HP LaserJet 404 (المكتبة)", "type": "Connection", "status": "Normal"}] if i < 2 else [],
+                       "applied": "", "steps": [{"name": "مجموعة العمل", "ok": wgn == "SCHOOL", "msg": "عضو في " + wgn}],
+                       "checks": {"router": True, "server": True, "internet": True}, "dhcp": i != 0}
+
+
+@app.get("/api/fleet")
+@admin_required
+def api_fleet():
+    demo_agents()
+    out = []
+    for a in sorted(AGENTS.values(), key=lambda x: (x.get("host") or "").lower()):
+        d = desired_for(a["mac"])
+        e = CFG["ipmap"].get(a["mac"], {})
+        out.append({k: a.get(k) for k in ("mac", "host", "ip", "workgroup", "restart", "os", "model", "user", "agent", "steps", "printers", "dhcp", "uptime", "ram")}
+                   | {"online": agent_online(a), "seen": a.get("seen") or a.get("t"), "synced": a.get("applied") == d["hash"] or (CFG.get("router_url") == "demo" and a.get("workgroup") == CFG["wg"]["name"]),
+                      "wg_ok": (a.get("workgroup") or "").upper() == CFG["wg"]["name"], "legacy": not a.get("agent"),
+                      "want_ip": e.get("ip") if e.get("device") else None, "pending_cmds": len(CMDS.get(a["mac"], []))})
+    try:
+        si = SRV.info()
+    except Exception:
+        si = {}
+    return jsonify(wg=wg_public(), agents=out, server=si, total=len(out), online=sum(1 for x in out if x["online"]),
+                   wg_ok=sum(1 for x in out if x["wg_ok"]), restart=sum(1 for x in out if x["restart"]))
+
+
+@app.post("/api/fleet/cmd")
+@admin_required
+def api_fleet_cmd():
+    j = request.json or {}
+    typ = j.get("type")
+    if typ not in ("restart", "shutdown", "cancel", "rename", "desc", "flushdns", "apply", "uninstall"):
+        return jsonify(error="type"), 400
+    macs = list(AGENTS) if j.get("macs") == "all" else [R.norm_mac(m) or m for m in j.get("macs", []) if (R.norm_mac(m) or m) in AGENTS]
+    if typ == "restart" and j.get("macs") == "all-pending":
+        macs = [m for m, a in AGENTS.items() if a.get("restart")]
+    kw = {}
+    if typ == "rename":
+        n = re.sub(r"[^A-Za-z0-9\-]", "", str(j.get("name", "")).upper())[:15]
+        if not n or len(macs) != 1:
+            return jsonify(error="name", message="اسم الجهاز: حروف إنجليزية وأرقام و - (15 حرفاً)"), 400
+        kw["name"] = n
+    if typ == "desc":
+        kw["text"] = str(j.get("text", ""))[:60]
+    if not macs:
+        return jsonify(error="none", message="لا توجد أجهزة"), 400
+    queue_cmd(macs, typ, **kw)
+    if CFG.get("router_url") == "demo":
+        for m in macs:
+            if typ == "restart":
+                AGENTS[m]["restart"] = False
+                AGENTS[m]["workgroup"] = CFG["wg"]["name"]
+            if typ == "rename":
+                AGENTS[m]["host"] = kw["name"]
+        CMDS.clear()
+    L = {"restart": "إعادة تشغيل", "shutdown": "إيقاف تشغيل", "cancel": "إلغاء الإيقاف", "rename": "تغيير اسم", "desc": "وصف", "flushdns": "تحديث الشبكة",
+         "apply": "إعادة تطبيق الإعدادات", "uninstall": "إزالة العميل"}[typ]
+    log(f"أمر {L} → {len(macs)} جهاز")
+    return jsonify(ok=True, count=len(macs))
+
+
+# ---------------------------------------------------------------- IP manager
+@app.get("/api/ipmap")
+@admin_required
+@need_router
+def api_ipmap():
+    demo_agents()
+    gw, mask, prefix, dh = net_info()
+    devs = {d["mac"]: d for d in (S.devcache or refresh_devices()) if d.get("mac") and d["mac"] != "SELF"}
+    rows = {}
+    for mac, d in devs.items():
+        meta = DEVMETA.get(mac, {})
+        rows[mac] = {"mac": mac, "name": meta.get("alias") or d.get("name") or meta.get("host") or "", "kind": meta.get("kind") or dev_kind(d.get("name") or ""),
+                     "vendor": d.get("vendor") or SV.vendor(mac), "ip": d.get("ip") or "", "active": bool(d.get("active")),
+                     "reserved": (d.get("static") or {}).get("ip"), "agent": mac in AGENTS}
+    for mac, a in AGENTS.items():
+        r = rows.setdefault(mac, {"mac": mac, "name": a.get("host", ""), "kind": "pc", "vendor": SV.vendor(mac), "ip": a.get("ip", ""), "active": agent_online(a), "reserved": None})
+        r["agent"], r["host"], r["agent_online"], r["dhcp"] = True, a.get("host"), agent_online(a), a.get("dhcp")
+        r["kind"] = "pc"
+    for mac, e in CFG["ipmap"].items():
+        r = rows.setdefault(mac, {"mac": mac, "name": e.get("name", ""), "kind": "other", "vendor": SV.vendor(mac), "ip": "", "active": False, "reserved": None, "agent": False})
+        r.update(want=e.get("ip", ""), via_router=e.get("router", False), via_device=e.get("device", False))
+        if not r.get("name"):
+            r["name"] = e.get("name", "")
+    # conflicts
+    want_count: dict = {}
+    for r in rows.values():
+        if r.get("want"):
+            want_count[r["want"]] = want_count.get(r["want"], 0) + 1
+    cur = {r["ip"]: r["mac"] for r in rows.values() if r.get("ip") and r.get("active")}
+    for r in rows.values():
+        w = r.get("want")
+        if not w:
+            continue
+        p = []
+        if want_count.get(w, 0) > 1:
+            p.append("مكرر لجهاز آخر")
+        if cur.get(w) and cur[w] != r["mac"]:
+            p.append("مستخدم الآن من جهاز آخر")
+        if gw and w == gw:
+            p.append("عنوان الراوتر")
+        if gw and ip_ok(gw) and (ip_int(w) >> (32 - prefix)) != (ip_int(gw) >> (32 - prefix)):
+            p.append("خارج شبكة الراوتر")
+        r["problems"] = p
+    order = lambda r: ip_int(r.get("want") or r.get("ip") or "255.255.255.255") if ip_ok(r.get("want") or r.get("ip")) else 1 << 33
+    return jsonify(rows=sorted(rows.values(), key=order), gateway=gw, mask=mask, prefix=prefix, dhcp=dh,
+                   canReserve=bool(getattr(S.router, "caps", {}).get("static")), server=R.local_ip())
+
+
+@app.post("/api/ipmap")
+@admin_required
+@need_router
+def api_ipmap_set():
+    j = request.json or {}
+    items = j.get("items") or []
+    gw, mask, prefix, _ = net_info()
+    can = bool(getattr(S.router, "caps", {}).get("static"))
+    bad = []
+    pairs, n = [], 0
+    for it in items[:300]:
+        mac = R.norm_mac(it.get("mac", ""))
+        if not mac:
+            bad.append(f"MAC غير صحيح: {it.get('mac')}")
+            continue
+        ip = str(it.get("ip") or "").strip()
+        if not ip:
+            old = CFG["ipmap"].pop(mac, None)
+            if old and old.get("router") and can:
+                pairs.append((mac, None))
+            n += 1
+            continue
+        if not ip_ok(ip) or ip == gw or ip.endswith(".0") or ip.endswith(".255"):
+            bad.append(f"{ip}: عنوان غير صالح")
+            continue
+        e = {"ip": ip, "name": str(it.get("name") or "")[:40], "router": bool(it.get("router", can)) and can, "device": bool(it.get("device", mac in AGENTS))}
+        CFG["ipmap"][mac] = e
+        if e["router"]:
+            pairs.append((mac, ip))
+        n += 1
+    save_json(CFG_FILE, CFG)
+    err = ""
+    if pairs:
+        try:
+            for m, ip in pairs:
+                S.router.set_static(m, ip)
+        except Exception as ex:
+            err = str(ex)
+    S.devcache_t = 0
+    log(f"عناوين IP يدوية: {n} جهاز" + (f" · حجز في الراوتر {len(pairs)}" if pairs else ""))
+    return jsonify(ok=not bad, saved=n, problems=bad, router_error=err)
+
+
+# ---------------------------------------------------------------- printers hub
+S.found_printers = []
+
+
+@app.get("/api/printers/hub")
+@admin_required
+def api_printers_hub():
+    demo_agents()
+    wg = CFG["wg"]
+    try:
+        srv = SRV.printers()
+    except Exception as e:
+        srv = []
+    return jsonify(server=srv, shared=wg.get("printers", []), map=wg.get("printer_map", {}), default=wg.get("default_printer", ""),
+                   found=S.found_printers, agents=[{"mac": m, "host": a.get("host"), "online": agent_online(a)} for m, a in AGENTS.items()],
+                   host=socket.gethostname())
+
+
+@app.post("/api/printers/discover")
+@admin_required
+def api_printers_discover():
+    if CFG.get("router_url") == "demo":
+        S.found_printers = [{"ip": "192.168.8.50", "mac": "3C:2A:F4:11:22:50", "vendor": "HP", "ports": [9100, 631, 80], "name": "HP LaserJet Pro M404"},
+                            {"ip": "192.168.8.51", "mac": "00:26:73:44:55:51", "vendor": "Ricoh", "ports": [9100, 515], "name": "Ricoh MP 2014"},
+                            {"ip": "192.168.8.52", "mac": "F4:81:39:66:77:52", "vendor": "Canon", "ports": [631, 80], "name": "Canon G3010"}]
+        return jsonify(found=S.found_printers)
+    from concurrent.futures import ThreadPoolExecutor
+    cands = {}
+    for d in (S.devcache or []):
+        if d.get("ip"):
+            cands[d["ip"]] = d
+    for d in S.lanscan.values():
+        if d.get("ip"):
+            cands.setdefault(d["ip"], d)
+    me = R.local_ip()
+    base = ".".join(me.split(".")[:3])
+    ips = set(cands) | {f"{base}.{i}" for i in range(1, 255)}
+    ips.discard(me)
+
+    def probe(ip):
+        ports = [p for p in (9100, 631, 515) if SV.tcp_open(ip, p, 0.35)]
+        return ip, ports
+    found = []
+    with ThreadPoolExecutor(96) as ex:
+        for ip, ports in ex.map(probe, sorted(ips)):
+            if ports:
+                d = cands.get(ip, {})
+                mac = d.get("mac", "")
+                found.append({"ip": ip, "mac": mac, "vendor": SV.vendor(mac) if mac else "", "ports": ports,
+                              "name": DEVMETA.get(mac, {}).get("alias") or d.get("name") or ""})
+    S.found_printers = found
+    log(f"اكتشاف الطابعات: {len(found)}")
+    return jsonify(found=found)
+
+
+def _targets(v):
+    if v in (None, "all"):
+        return "all"
+    return [R.norm_mac(m) or m for m in v if m][:300]
+
+
+@app.post("/api/printers/install")
+@admin_required
+def api_printers_install():
+    """خطوة واحدة: إضافة طابعة شبكة للسيرفر ← مشاركتها ← توصيلها بالأجهزة المحددة."""
+    j = request.json or {}
+    ip = str(j.get("ip") or "").strip()
+    name = re.sub(r'[\\/:*?"<>|,]', "", str(j.get("name") or "").strip())[:40] or f"Printer {ip}"
+    share = re.sub(r"[^\w\-]", "", str(j.get("share") or name.replace(" ", "-")))[:30] or "Printer"
+
+    def go():
+        wg = CFG["wg"]
+        names = {p.get("name") for p in SRV.printers()}
+        drv = ""
+        if ip:
+            if not ip_ok(ip):
+                return jsonify(error="ip", message="عنوان IP غير صحيح"), 400
+            if name not in names:
+                drv = SRV.printer_add_ip(ip, name)
+        elif name not in names:
+            return jsonify(error="name", message="اختر طابعة"), 400
+        SRV.printer_share(name, share, True)
+        if share not in wg["printers"]:
+            wg["printers"].append(share)
+        wg["printer_map"][share] = _targets(j.get("targets"))
+        if j.get("default") or not wg.get("default_printer"):
+            wg["default_printer"] = share
+        save_json(CFG_FILE, CFG)
+        t = wg["printer_map"][share]
+        log(f"طابعة {name} ← مشتركة باسم {share} ← " + ("كل الأجهزة" if t == "all" else f"{len(t)} جهاز"))
+        return jsonify(ok=True, share=share, driver=drv)
+    return srv_call(go)
+
+
+@app.post("/api/printers/assign")
+@admin_required
+def api_printers_assign():
+    j = request.json or {}
+    wg = CFG["wg"]
+    sh = str(j.get("share") or "")
+    if j.get("remove"):
+        wg["printers"] = [p for p in wg["printers"] if p != sh]
+        wg["printer_map"].pop(sh, None)
+        if wg.get("default_printer") == sh:
+            wg["default_printer"] = wg["printers"][0] if wg["printers"] else ""
+        log("إيقاف توزيع الطابعة " + sh)
+    else:
+        if sh not in wg["printers"]:
+            return jsonify(error="share", message="الطابعة غير مشتركة"), 400
+        if "targets" in j:
+            wg["printer_map"][sh] = _targets(j.get("targets"))
+        if j.get("default"):
+            wg["default_printer"] = sh
+    save_json(CFG_FILE, CFG)
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------- quick shares (create + map to every PC in one step)
+@app.post("/api/shares/quick")
+@admin_required
+def api_shares_quick():
+    j = request.json or {}
+    name = (j.get("name") or "").strip()
+    if not SV.NAME_RX.match(name):
+        return jsonify(error="name", message="اسم المجلد المشترك: حروف وأرقام ومسافات (40 حرفاً)"), 400
+    path = (j.get("path") or "").strip() or str(Path(CFG["share_dir"]).parent / name)
+    letter = re.sub(r"[^D-Z]", "", str(j.get("letter") or "").upper())[:1]
+
+    def go():
+        ensure_share_user()
+        unc = SRV.share_create(name, path, "read" if j.get("access") == "read" else "full", CFG["wg"]["user"])
+        wg = CFG["wg"]
+        if letter:
+            wg["drives"] = [d for d in wg["drives"] if d["letter"] != letter and d["share"] != name]
+            wg["drives"].append({"share": name, "letter": letter, "label": str(j.get("label") or name)[:30], "targets": _targets(j.get("targets"))})
+        save_json(CFG_FILE, CFG)
+        log(f"مجلد مشترك {unc}" + (f" ← القرص {letter}: على الأجهزة" if letter else ""))
+        return jsonify(ok=True, unc=unc)
+    return srv_call(go)
+
+
+@app.post("/api/shares/map")
+@admin_required
+def api_shares_map():
+    j = request.json or {}
+    wg = CFG["wg"]
+    name = str(j.get("share") or "")
+    letter = re.sub(r"[^D-Z]", "", str(j.get("letter") or "").upper())[:1]
+    wg["drives"] = [d for d in wg["drives"] if d["share"] != name and (not letter or d["letter"] != letter)]
+    if letter:
+        ensure_share_user()
+        wg["drives"].append({"share": name, "letter": letter, "label": str(j.get("label") or name)[:30], "targets": _targets(j.get("targets"))})
+    save_json(CFG_FILE, CFG)
+    log(f"القرص {letter or '—'}: ← {name}")
+    return jsonify(ok=True)
 
 
 # ============================================================ app install per device
