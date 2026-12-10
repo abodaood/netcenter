@@ -498,9 +498,8 @@ def check_update(force: bool = False) -> dict:
         latest, asset = "", ""
         for a in data.get("assets", []):
             m = re.match(r"NetCenter-Setup-(\d+\.\d+\.\d+)\.exe$", a.get("name", ""))
-            if m:
+            if m and (not latest or _ver_tuple(m.group(1)) > _ver_tuple(latest)):
                 latest, asset = m.group(1), a.get("browser_download_url", "")
-                break
         u["latest"] = latest or None
         u["asset"] = asset
         u["page"] = data.get("html_url", "")
