@@ -206,6 +206,8 @@ class State:
     lanscan: dict = {}
     lanscan_t = 0
     last_init = 0
+    next_router_try = 0.0
+    router_fails = 0
     events: list = load_json(DATA / "events.json", [])
     health: dict = {}
     seen_active: dict = {}
@@ -239,6 +241,8 @@ def init_router() -> tuple[bool, str]:
         S.allowed, S.default_mask = r.allowed_bands()
         S.router = r
         S.error = ""
+        S.router_fails = 0
+        S.next_router_try = 0.0
         if not CFG.get("orig_mask"):
             CFG["orig_mask"] = r.status().get("lteMask") or S.default_mask
             save_json(CFG_FILE, CFG)
@@ -246,11 +250,18 @@ def init_router() -> tuple[bool, str]:
     except Exception as e:
         S.router = None
         S.error = friendly_err(e)
+        S.router_fails += 1
+        # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
+        S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
         return False, S.error
 
 
 def friendly_err(e: Exception) -> str:
     s = f"{type(e).__name__}: {e}"
+    if "auth-backoff" in s:
+        return "توقفت محاولات الدخول للراوتر مؤقتاً بعد تكرار الفشل — تأكد من كلمة مرور الراوتر وانتظر عشر دقائق"
+    if "100002" in s or "NotSupported" in s:
+        return "الراوتر رفض الطلب — غالباً أوقف الدخول مؤقتاً بعد محاولات كلمة مرور خاطئة، انتظر حتى ينتهي القفل (نحو 30 دقيقة) ثم أدخل كلمة المرور الصحيحة"
     if "unsupported" in s:
         return "هذه الخاصية غير مدعومة في هذا الراوتر (متاحة لراوترات هواوي)"
     if "Username" in s or "Password" in s or "108006" in s or "108007" in s:
@@ -492,7 +503,7 @@ def poller():
             if time.time() - last_net > 30:
                 last_net = time.time()
                 network_watch()
-            if S.router is None and CFG.get("router_url"):
+            if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
                 st = S.router.status()
@@ -796,6 +807,8 @@ def api_setup():
     if S.router:
         S.router.close()
         S.router = None
+    S.next_router_try = 0.0
+    S.router_fails = 0
     ok, err = init_router()
     if not ok:
         return jsonify(error="router", message=err), 400

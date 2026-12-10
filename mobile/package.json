@@ -3,13 +3,16 @@
   "version": "7.1.1",
   "private": true,
   "description": "مركز الشبكة — تطبيق الجوال",
-  "scripts": { "sync": "cap sync android" },
+  "scripts": {
+    "sync": "cap sync android"
+  },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
-    "@capacitor/core": "^6.2.0"
+    "@capacitor/core": "^6.2.0",
+    "netcenter-vpn": "file:plugins/netcenter-vpn"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.0",
-    "@capacitor/assets": "^3.0.5"
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.2.0"
   }
 }

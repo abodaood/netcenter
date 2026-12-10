@@ -277,15 +277,29 @@ class HuaweiRouter:
             pass
         self._conn = self._client = None
 
+    # أخطاء الدخول (كلمة مرور خاطئة أو قفل مؤقت) — لا يعاد إرسالها أبداً
+    _AUTH_MARKERS = ("108006", "108007", "125004", "125005", "auth-backoff")
+
     def _call(self, fn):
         with self.lock:
+            if getattr(self, "_fail_until", 0) > time.time():
+                raise RuntimeError("auth-backoff: توقف مؤقت بعد محاولات دخول فاشلة")
             if self._client is None:
                 self.connect()
             try:
                 return fn(self._client)
             except Exception as e:  # session expired → login again once
                 name = type(e).__name__
-                if "Login" in name or "Csrf" in name or "Token" in name or "125" in str(e) or "100003" in str(e):
+                s = str(e)
+                if any(m in s for m in self._AUTH_MARKERS):
+                    self._fails = getattr(self, "_fails", 0) + 1
+                    self.close()
+                    if self._fails >= 3:
+                        # 10 دقائق توقف كامل — حماية من قفل الراوتر لمحاولات كلمة المرور
+                        self._fail_until = time.time() + 600
+                    raise
+                self._fails = 0
+                if "Login" in name or "Csrf" in name or "Token" in name or "125" in s or "100003" in s:
                     self.connect()
                     return fn(self._client)
                 raise

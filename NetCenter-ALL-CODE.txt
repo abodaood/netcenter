@@ -62,7 +62,6 @@ mobile/android/
 mobile/ios/
 *.jks
 
-
 ########################################################################
 ### FILE: Allow-Firewall.bat
 ########################################################################
@@ -73,7 +72,6 @@ netsh advfirewall firewall delete rule name="NetCenter 8080" >nul 2>&1
 netsh advfirewall firewall add rule name="NetCenter 8080" dir=in action=allow protocol=TCP localport=8080 profile=private,domain
 echo  تم فتح المنفذ 8080 للشبكات الخاصة فقط. يمكن للأجهزة على الشبكة الآن فتح البرنامج.
 pause
-
 
 ########################################################################
 ### FILE: Install-Autostart.bat
@@ -98,7 +96,6 @@ echo   - يعمل مركز الشبكة تلقائياً عند تسجيل ال�
 echo   - أيقونة NetCenter على سطح المكتب تفتحه كتطبيق مستقل
 echo   - فُتح المنفذ 8080 للشبكات الخاصة ليصل إليه الآيفون والأجهزة
 pause
-
 
 ########################################################################
 ### FILE: NEXT-STEPS.md
@@ -140,7 +137,6 @@ pause
 - اختيار تعريف الطابعة يتجنب «Universal Print Class Driver» (لا يُشارك — خطأ 0x80070BCE).
 - ملفات VPN Gate تمر بـ `vpn_patch()` لتتوافق مع OpenVPN الحديث.
 
-
 ########################################################################
 ### FILE: README.md
 ########################################################################
@@ -160,7 +156,6 @@ pause
 البناء تلقائي عبر GitHub Actions (`.github/workflows/build.yml`): كل دفع إلى `main` يُنتج إصدار «latest».
 
 من المصدر: `pip install -r requirements.txt` ثم `python netcenter.py` أو `python desktop.py`.
-
 
 ########################################################################
 ### FILE: README.txt
@@ -266,7 +261,6 @@ pause
 • Active Directory وDHCP المستقل يحتاجان Windows Server ولا يجهّزهما البرنامج.
 • للتجربة بدون راوتر: اكتب demo في عنوان الراوتر.
 
-
 ########################################################################
 ### FILE: Start-NetCenter-Admin.bat
 ########################################################################
@@ -279,7 +273,6 @@ if errorlevel 1 (
 )
 cd /d "%~dp0"
 call "%~dp0Start-NetCenter.bat"
-
 
 ########################################################################
 ### FILE: Start-NetCenter.bat
@@ -338,7 +331,6 @@ echo.
 echo.
 echo  توقف البرنامج. إذا ظهرت رسالة خطأ بالأعلى، صوّرها وأرسلها.
 pause
-
 
 ########################################################################
 ### FILE: VPN-SPEC.md
@@ -417,7 +409,6 @@ data-ciphers-fallback AES-128-CBC
 - الخوادم يشغّلها متطوعون، السرعة متغيرة، وتحتفظ بسجلات — لا تُستخدم لكلمات المرور أو البنوك.
 - تشغيل VPN على الراوتر يمرّر كل أجهزة الشبكة ويخفض السرعة — يتطلب تأكيداً.
 - التأكد من أن الاستخدام مسموح في سياسة المدرسة/الجهة.
-
 
 ########################################################################
 ### FILE: agent.py
@@ -714,7 +705,6 @@ def build_join_bat(cfg: dict) -> bytes:
     body = BAT + INSTALL_PS.replace("__PKG__", b64)
     return body.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
 
-
 ########################################################################
 ### FILE: desktop.py
 ########################################################################
@@ -806,7 +796,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
 ########################################################################
 ### FILE: netcenter.py
@@ -1019,6 +1008,8 @@ class State:
     lanscan: dict = {}
     lanscan_t = 0
     last_init = 0
+    next_router_try = 0.0
+    router_fails = 0
     events: list = load_json(DATA / "events.json", [])
     health: dict = {}
     seen_active: dict = {}
@@ -1052,6 +1043,8 @@ def init_router() -> tuple[bool, str]:
         S.allowed, S.default_mask = r.allowed_bands()
         S.router = r
         S.error = ""
+        S.router_fails = 0
+        S.next_router_try = 0.0
         if not CFG.get("orig_mask"):
             CFG["orig_mask"] = r.status().get("lteMask") or S.default_mask
             save_json(CFG_FILE, CFG)
@@ -1059,11 +1052,18 @@ def init_router() -> tuple[bool, str]:
     except Exception as e:
         S.router = None
         S.error = friendly_err(e)
+        S.router_fails += 1
+        # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
+        S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
         return False, S.error
 
 
 def friendly_err(e: Exception) -> str:
     s = f"{type(e).__name__}: {e}"
+    if "auth-backoff" in s:
+        return "توقفت محاولات الدخول للراوتر مؤقتاً بعد تكرار الفشل — تأكد من كلمة مرور الراوتر وانتظر عشر دقائق"
+    if "100002" in s or "NotSupported" in s:
+        return "الراوتر رفض الطلب — غالباً أوقف الدخول مؤقتاً بعد محاولات كلمة مرور خاطئة، انتظر حتى ينتهي القفل (نحو 30 دقيقة) ثم أدخل كلمة المرور الصحيحة"
     if "unsupported" in s:
         return "هذه الخاصية غير مدعومة في هذا الراوتر (متاحة لراوترات هواوي)"
     if "Username" in s or "Password" in s or "108006" in s or "108007" in s:
@@ -1305,7 +1305,7 @@ def poller():
             if time.time() - last_net > 30:
                 last_net = time.time()
                 network_watch()
-            if S.router is None and CFG.get("router_url"):
+            if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
                 st = S.router.status()
@@ -1609,6 +1609,8 @@ def api_setup():
     if S.router:
         S.router.close()
         S.router = None
+    S.next_router_try = 0.0
+    S.router_fails = 0
     ok, err = init_router()
     if not ok:
         return jsonify(error="router", message=err), 400
@@ -3851,7 +3853,6 @@ if __name__ == "__main__":
         sys.exit(0)
     main()
 
-
 ########################################################################
 ### FILE: requirements.txt
 ########################################################################
@@ -3863,7 +3864,6 @@ segno>=1.6
 manuf>=1.1
 librouteros>=3.2
 tplinkrouterc6u>=5.0
-
 
 ########################################################################
 ### FILE: router.py
@@ -4147,15 +4147,29 @@ class HuaweiRouter:
             pass
         self._conn = self._client = None
 
+    # أخطاء الدخول (كلمة مرور خاطئة أو قفل مؤقت) — لا يعاد إرسالها أبداً
+    _AUTH_MARKERS = ("108006", "108007", "125004", "125005", "auth-backoff")
+
     def _call(self, fn):
         with self.lock:
+            if getattr(self, "_fail_until", 0) > time.time():
+                raise RuntimeError("auth-backoff: توقف مؤقت بعد محاولات دخول فاشلة")
             if self._client is None:
                 self.connect()
             try:
                 return fn(self._client)
             except Exception as e:  # session expired → login again once
                 name = type(e).__name__
-                if "Login" in name or "Csrf" in name or "Token" in name or "125" in str(e) or "100003" in str(e):
+                s = str(e)
+                if any(m in s for m in self._AUTH_MARKERS):
+                    self._fails = getattr(self, "_fails", 0) + 1
+                    self.close()
+                    if self._fails >= 3:
+                        # 10 دقائق توقف كامل — حماية من قفل الراوتر لمحاولات كلمة المرور
+                        self._fail_until = time.time() + 600
+                    raise
+                self._fails = 0
+                if "Login" in name or "Csrf" in name or "Token" in name or "125" in s or "100003" in s:
                     self.connect()
                     return fn(self._client)
                 raise
@@ -4715,7 +4729,6 @@ def make_router(cfg: dict):
         return BasicRouter(url, label=cfg.get("router_label") or "")
     return HuaweiRouter(url, cfg.get("router_user") or "admin", cfg.get("router_pass") or "")
 
-
 ########################################################################
 ### FILE: routers_extra.py
 ########################################################################
@@ -5172,7 +5185,6 @@ class TPLinkRouter:
 
     def url_list(self):
         raise RuntimeError("unsupported")
-
 
 ########################################################################
 ### FILE: server_tools.py
@@ -6117,7 +6129,6 @@ class DemoNgrok(NgrokRemote):
     def stop(self):
         self._on, self.started = False, None
 
-
 ########################################################################
 ### FILE: الأوامر-ابدأ-من-هنا.md
 ########################################################################
@@ -6202,7 +6213,6 @@ class DemoNgrok(NgrokRemote):
 1. في البرنامج: **مجموعة العمل** ← **إضافة كمبيوتر** ← انسخ الرابط أو امسح الرمز.
 2. على الكمبيوتر الآخر: افتح الرابط ← نزّل `NetCenter-Join.bat` ← شغّله ← **نعم**.
 3. بعدها كل الإعدادات (اسم المجموعة، IP، الطابعات، المجلدات المشتركة) تصله تلقائياً خلال دقيقتين.
-
 
 ########################################################################
 ### FILE: .github/workflows/build.yml
@@ -6333,6 +6343,7 @@ jobs:
 
   release:
     needs: [windows, android]
+    if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -6351,7 +6362,6 @@ jobs:
             - `NetCenter-Python-7.2.0.zip` — نسخة بايثون (Start-NetCenter.bat).
             - `NetCenter-7.2.0.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
-
 
 ########################################################################
 ### FILE: .github/workflows/test-vpn.yml
@@ -6439,7 +6449,6 @@ jobs:
           if (Test-Path ok.txt) { Start-Sleep 3; $a = (Invoke-RestMethod https://ipinfo.io/json -TimeoutSec 20); "after: $($a.ip) $($a.country) $($a.org)"
             $sw = [Diagnostics.Stopwatch]::StartNew(); try { Invoke-WebRequest https://speed.cloudflare.com/__down?bytes=10000000 -OutFile $env:TEMP\t.bin -TimeoutSec 60; "download 10MB in $([math]::Round($sw.Elapsed.TotalSeconds,1))s = $([math]::Round(80/$sw.Elapsed.TotalSeconds,1)) Mbps" } catch { "speed test failed: $_" }
             python -c "import netcenter as N; N.SRV.vpn_disconnect(); print('disconnected', N.SRV.vpn_status())" }
-
 
 ########################################################################
 ### FILE: .github/workflows/test-windows.yml
@@ -6586,7 +6595,6 @@ jobs:
         shell: pwsh
         run: Get-Content C:\NC\console.txt -ErrorAction SilentlyContinue | Select-Object -Last 30
 
-
 ########################################################################
 ### FILE: .github/workflows/vpn-profiles.yml
 ########################################################################
@@ -6671,7 +6679,6 @@ jobs:
           make_latest: false
           files: out/*
 
-
 ########################################################################
 ### FILE: mobile/capacitor.config.json
 ########################################################################
@@ -6684,7 +6691,6 @@ jobs:
   "plugins": { "CapacitorHttp": { "enabled": true } }
 }
 
-
 ########################################################################
 ### FILE: mobile/package.json
 ########################################################################
@@ -6693,17 +6699,19 @@ jobs:
   "version": "7.1.1",
   "private": true,
   "description": "مركز الشبكة — تطبيق الجوال",
-  "scripts": { "sync": "cap sync android" },
+  "scripts": {
+    "sync": "cap sync android"
+  },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
-    "@capacitor/core": "^6.2.0"
+    "@capacitor/core": "^6.2.0",
+    "netcenter-vpn": "file:plugins/netcenter-vpn"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.0",
-    "@capacitor/assets": "^3.0.5"
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.2.0"
   }
 }
-
 
 ########################################################################
 ### FILE: mobile/www/index.html
@@ -6873,7 +6881,6 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 </body>
 </html>
 
-
 ########################################################################
 ### FILE: packaging/netcenter.iss
 ########################################################################
@@ -6951,7 +6958,6 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NetCenter.exe"; Flags: runhi
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""NetCenter Service"""; Flags: runhidden; RunOnceId: "DelTask"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetCenter"""; Flags: runhidden; RunOnceId: "DelFw"
 
-
 ########################################################################
 ### FILE: packaging/netcenter.spec
 ########################################################################
@@ -6977,7 +6983,6 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='NetCenter', icon=J('w
           console=False, uac_admin=False, version=os.path.join(SPECPATH, 'version.txt'))
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='NetCenter')
 
-
 ########################################################################
 ### FILE: packaging/version.txt
 ########################################################################
@@ -6991,7 +6996,6 @@ VSVersionInfo(
     StringStruct('ProductVersion', '7.2.0'),
     StringStruct('LegalCopyright', '(c) 2026 NetCenter')])]),
     VarFileInfo([VarStruct('Translation', [0x0401, 1200])])])
-
 
 ########################################################################
 ### FILE: tools/make-shortcut.ps1
@@ -7010,7 +7014,6 @@ if (Test-Path $ico) { $l.IconLocation = $ico }
 $l.Description = 'مركز الشبكة'
 $l.Save()
 Write-Host 'Shortcut OK'
-
 
 ########################################################################
 ### FILE: web/app.html
@@ -8363,7 +8366,6 @@ boot().catch(e=>{document.body.insertAdjacentHTML('afterbegin',`<div class="err"
 </body>
 </html>
 
-
 ########################################################################
 ### FILE: web/join.html
 ########################################################################
@@ -8427,12 +8429,10 @@ document.getElementById('smb').textContent='smb://'+location.hostname;
 </body>
 </html>
 
-
 ########################################################################
 ### FILE: web/manifest.json
 ########################################################################
 {"name": "مركز الشبكة", "short_name": "مركز الشبكة", "dir": "rtl", "lang": "ar", "start_url": "/", "display": "standalone", "background_color": "#eef1f4", "theme_color": "#0f9d7a", "icons": [{"src": "/web/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "/web/icon-512.png", "sizes": "512x512", "type": "image/png"}], "id": "/", "scope": "/", "description": "التحكم بالشبكة والراوتر والأجهزة والملفات والطابعات والخوادم", "categories": ["utilities", "productivity"]}
-
 
 ########################################################################
 ### FILE: web/router-tool.html
@@ -8635,7 +8635,6 @@ requestAnimationFrame(() => setTimeout(() => bars.forEach(b => b.style.width = b
 </body>
 </html>
 
-
 ########################################################################
 ### FILE: web/share.html
 ########################################################################
@@ -8788,7 +8787,6 @@ load('');
 </body>
 </html>
 
-
 ########################################################################
 ### FILE: web/sw.js
 ########################################################################
@@ -8796,7 +8794,6 @@ load('');
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(()=>new Response('<meta charset=utf-8><body style="font:18px system-ui;padding:40px;direction:rtl">مركز الشبكة غير متاح الآن — تأكد أن الكمبيوتر الذي يشغّله يعمل وأنك على نفس الشبكة.</body>',{headers:{'Content-Type':'text/html; charset=utf-8'}})))}});
-
 
 ########################################################################
 ### FILE: mobile/LICENSE-GPLv2.txt
@@ -9140,7 +9137,6 @@ consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
-
 ########################################################################
 ### FILE: mobile/LICENSE-ics-openvpn.txt
 ########################################################################
@@ -9201,8 +9197,6 @@ In addition, as a special exception, the copyright holders give
 permission to link the code of portions of this program with the
 OpenSSL library.
 
-
-
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/package.json
 ########################################################################
@@ -9213,7 +9207,6 @@ OpenSSL library.
   "capacitor": { "android": { "src": "android" } },
   "files": ["android/", "scripts/"]
 }
-
 
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/android/build.gradle
@@ -9240,32 +9233,16 @@ repositories {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation project(':capacitor-android')
 }
-
 
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/android/src/main/AndroidManifest.xml
 ########################################################################
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- VPN المدمج: إذن الخدمة + تعريف خدمة VpnService لمحرك ics-openvpn -->
-    <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
-
-    <application>
-        <service
-            android:name="de.blinkt.openvpn.core.OpenVPNService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-        <service
-            android:name="de.blinkt.openvpn.core.OpenVPNStatusService"
-            android:exported="false" />
-    </application>
+    <!-- خدمتا OpenVPNService وOpenVPNStatusService تُعرَّفان في Manifest مكتبة ics-openvpn نفسها وتندمجان تلقائياً -->
 </manifest>
-
 
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/android/src/main/java/com/netcenter/vpn/NetCenterVpnPlugin.java
@@ -9378,7 +9355,6 @@ public class NetCenterVpnPlugin extends Plugin {
     }
 }
 
-
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/scripts/embed-openvpn.sh
 ########################################################################
@@ -9410,6 +9386,10 @@ def drop(pattern, flags=re.S):
 
 # مكتبة بدل تطبيق
 s = s.replace('ApplicationVariant', 'LibraryVariant')
+s = s.replace('android.applicationVariants.all', 'android.libraryVariants.all')
+# AGP 8.2 يعطّل BuildConfig في المكتبات افتراضياً
+s = s.replace('buildFeatures {\n        aidl = true\n    }', 'buildFeatures {\n        aidl = true\n        buildConfig = true\n    }')
+assert 'buildConfig = true' in s
 s = s.replace('alias(libs.plugins.android.application)', 'id("com.android.library")')
 s = s.replace('alias(libs.plugins.kotlin.android)', 'id("org.jetbrains.kotlin.android")')
 drop(r'\n    id\("checkstyle"\)')
@@ -9436,6 +9416,15 @@ dependencies {
 drop(r'\nfun DependencyHandler\.uiImplementation\(dependencyNotation: Any\): Dependency\? =\n    add\("uiImplementation", dependencyNotation\)\n')
 assert 'libs.' not in s, 'بقيت إشارات إلى مستودع الإصدارات'
 p.write_text(s, encoding='utf-8')
+
+# Manifest المكتبة: إزالة سمات التطبيق (الاسم/الأيقونة/الثيم) حتى لا تتعارض مع التطبيق المضيف
+mf = pathlib.Path('android/ics-openvpn/main/src/main/AndroidManifest.xml')
+t = mf.read_text(encoding='utf-8')
+for attr in ('android:icon="@mipmap/ic_launcher"', 'android:roundIcon="@mipmap/ic_launcher_round"',
+             'android:label="@string/app"', 'android:theme="@style/blinkt"'):
+    assert attr in t, attr
+    t = t.replace(attr, '')
+mf.write_text(t, encoding='utf-8')
 print('تم تحويل الموديول إلى مكتبة')
 PATCHEOF
 
@@ -9453,10 +9442,13 @@ if ':openvpn-core' not in t:
 bg = pathlib.Path('android/build.gradle')
 t = bg.read_text(encoding='utf-8')
 if 'org.jetbrains.kotlin.android' not in t:
+    plug = "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n}\n\n"
     if 'plugins {' in t:
         t = t.replace('plugins {', "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false", 1)
     else:
-        t = "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n}\n\n" + t
+        m = re.search(r'buildscript\s*\{.*?\n\}\n', t, re.S)
+        assert m, 'لم يُعثر على كتلة buildscript في build.gradle الجذري'
+        t = t[:m.end()] + plug + t[m.end():]
     bg.write_text(t, encoding='utf-8')
 
 # 3) app/build.gradle: أبعاد النكهات + jniLibs + الاعتماد على المحرك
@@ -9491,7 +9483,6 @@ print('تم الربط')
 WIREEOF
 
 echo '== تم دمج محرك OpenVPN =='
-
 
 ########################################################################
 ### FILE: packaging/licenses/OpenVPN-LICENSE.txt
@@ -9835,7 +9826,6 @@ consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
-
 ########################################################################
 ### FILE: packaging/licenses/OpenVPN-SOURCE.txt
 ########################################################################
@@ -9852,5 +9842,3 @@ This installer bundles the unmodified OpenVPN Community MSI.
 OpenVPN for Android (ics-openvpn, used in the NetCenter Android app)
 - Project: https://github.com/schwabe/ics-openvpn (version v0.7.51)
 - License: GPLv2 with additional terms (see mobile/LICENSE-ics-openvpn.txt)
-
-
