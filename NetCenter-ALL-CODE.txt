@@ -9449,11 +9449,14 @@ if ':openvpn-core' not in t:
     t += "\ninclude ':openvpn-core'\nproject(':openvpn-core').projectDir = new File('ics-openvpn/main')\n"
     sg.write_text(t, encoding='utf-8')
 
-# 2) build.gradle الجذري: إضافة إضافة Kotlin للموديول
+# 2) build.gradle الجذري: تعريف إضافة Kotlin بنسختها حتى يجدها الموديول
 bg = pathlib.Path('android/build.gradle')
 t = bg.read_text(encoding='utf-8')
-if 'kotlin-android' not in t and 'kotlin.android' not in t:
-    t = t.replace("id 'com.android.library'", "id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n    id 'com.android.library'", 1)
+if 'org.jetbrains.kotlin.android' not in t:
+    if 'plugins {' in t:
+        t = t.replace('plugins {', "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false", 1)
+    else:
+        t = "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n}\n\n" + t
     bg.write_text(t, encoding='utf-8')
 
 # 3) app/build.gradle: أبعاد النكهات + jniLibs + الاعتماد على المحرك
