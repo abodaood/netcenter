@@ -1,4 +1,4 @@
-مركز الشبكة NetCenter 7.3.1 — كل الأكواد في ملف واحد
+مركز الشبكة NetCenter 7.3.2 — كل الأكواد في ملف واحد
 ======================================================================
 
 قائمة الملفات:
@@ -428,7 +428,7 @@ data-ciphers-fallback AES-128-CBC
 import base64
 import json
 
-AGENT_VERSION = "7.3.1"
+AGENT_VERSION = "7.3.2"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -848,7 +848,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.3.1"
+VERSION = "7.3.2"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1011,6 +1011,7 @@ class State:
     last_init = 0
     next_router_try = 0.0
     router_fails = 0
+    auth_dead = False
     events: list = load_json(DATA / "events.json", [])
     health: dict = {}
     seen_active: dict = {}
@@ -1046,16 +1047,25 @@ def init_router() -> tuple[bool, str]:
         S.error = ""
         S.router_fails = 0
         S.next_router_try = 0.0
+        S.auth_dead = False
         if not CFG.get("orig_mask"):
             CFG["orig_mask"] = r.status().get("lteMask") or S.default_mask
             save_json(CFG_FILE, CFG)
         return True, ""
     except Exception as e:
         S.router = None
-        S.error = friendly_err(e)
         S.router_fails += 1
-        # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
-        S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
+        raw = f"{type(e).__name__}: {e}"
+        if "108006" in raw or "108007" in raw:
+            # الراوتر رفض البيانات نفسها: كل محاولة إضافية ترفع عدّاد القفل لديه
+            # وتمنع الدخول حتى من المتصفح. توقف تام حتى يحدّث المستخدم كلمة المرور.
+            S.auth_dead = True
+            S.next_router_try = float("inf")
+            S.error = friendly_err(e) + " — أوقفنا المحاولات التلقائية حتى لا يقفل الراوتر حسابك. أدخل كلمة المرور الصحيحة بإعادة ربط الراوتر، أو جرّب زر «فحص الدخول»."
+        else:
+            S.error = friendly_err(e)
+            # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
+            S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
         return False, S.error
 
 
@@ -1535,7 +1545,7 @@ def poller():
                 network_watch()
             if time.time() - S.update.get("checked", 0) > 6 * 3600:
                 threading.Thread(target=check_update, daemon=True).start()
-            if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
+            if S.router is None and CFG.get("router_url") and not S.auth_dead and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
                 st = S.router.status()
@@ -1841,6 +1851,7 @@ def api_setup():
         S.router = None
     S.next_router_try = 0.0
     S.router_fails = 0
+    S.auth_dead = False
     ok, err = init_router()
     if not ok:
         return jsonify(error="router", message=err), 400
@@ -1887,6 +1898,10 @@ def api_router_login_test():
     else:
         msg = "تعذّر الدخول والسبب غير محدد — أعد الفحص بعد انتهاء القفل المؤقت."
     r["message"] = msg
+    if r.get("login"):
+        S.auth_dead = False
+        S.next_router_try = 0.0
+        init_router()
     return jsonify(r)
 
 
@@ -1913,6 +1928,7 @@ def api_router_select():
     if S.router:
         S.router.close()
     S.router = None
+    S.auth_dead = False
     ok, err = init_router()
     log("التبديل إلى " + (CFG.get("router_label") or CFG.get("router_url")))
     return jsonify(ok=ok, message=err)
@@ -6783,12 +6799,12 @@ jobs:
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
 
-      - name: Python edition zip (NetCenter-Python-7.3.1.zip)
+      - name: Python edition zip (NetCenter-Python-7.3.2.zip)
         shell: pwsh
         run: |
           New-Item -ItemType Directory staging | Out-Null
           Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
-          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.3.1.zip
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.3.2.zip
           Remove-Item staging -Recurse -Force
 
       - name: Installer (Inno Setup)
@@ -6796,9 +6812,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.3.1'
+          $env:NC_VERSION = '7.3.2'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.3.1.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.3.2.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -6831,7 +6847,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 731/; s/versionName "1.0"/versionName "7.3.1"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 732/; s/versionName "1.0"/versionName "7.3.2"/' android/app/build.gradle
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
@@ -6849,13 +6865,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.3.1.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.3.2.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.3.1.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.3.2.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.3.1.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.3.2.apk }
 
   release:
     needs: [windows, android]
@@ -6872,11 +6888,11 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.3.1**
-            - `NetCenter-Setup-7.3.1.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
-            - `NetCenter-Portable-7.3.1.zip` — نسخة بدون تثبيت.
-            - `NetCenter-Python-7.3.1.zip` — نسخة بايثون (Start-NetCenter.bat).
-            - `NetCenter-7.3.1.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            **مركز الشبكة NetCenter 7.3.2**
+            - `NetCenter-Setup-7.3.2.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.3.2.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.3.2.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.3.2.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
 
 ########################################################################
@@ -7122,7 +7138,7 @@ jobs:
 
           # 7.3: update check (repo may be private -> error allowed, version must read)
           $up = Invoke-RestMethod "$B/api/update" -WebSession $W
-          if ($up.current -ne '7.3.1') { throw "unexpected version $($up.current)" }
+          if ($up.current -ne '7.3.2') { throw "unexpected version $($up.current)" }
           "update route OK (current $($up.current); latest: $($up.latest))"
 
           # 7.3: per-device speed limit set/clear (set_limit)
@@ -7443,7 +7459,7 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.3.1"
+  #define AppVer "7.3.2"
 #endif
 
 [Setup]

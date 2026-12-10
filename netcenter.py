@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.3.1"
+VERSION = "7.3.2"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -210,6 +210,7 @@ class State:
     last_init = 0
     next_router_try = 0.0
     router_fails = 0
+    auth_dead = False
     events: list = load_json(DATA / "events.json", [])
     health: dict = {}
     seen_active: dict = {}
@@ -245,16 +246,25 @@ def init_router() -> tuple[bool, str]:
         S.error = ""
         S.router_fails = 0
         S.next_router_try = 0.0
+        S.auth_dead = False
         if not CFG.get("orig_mask"):
             CFG["orig_mask"] = r.status().get("lteMask") or S.default_mask
             save_json(CFG_FILE, CFG)
         return True, ""
     except Exception as e:
         S.router = None
-        S.error = friendly_err(e)
         S.router_fails += 1
-        # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
-        S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
+        raw = f"{type(e).__name__}: {e}"
+        if "108006" in raw or "108007" in raw:
+            # الراوتر رفض البيانات نفسها: كل محاولة إضافية ترفع عدّاد القفل لديه
+            # وتمنع الدخول حتى من المتصفح. توقف تام حتى يحدّث المستخدم كلمة المرور.
+            S.auth_dead = True
+            S.next_router_try = float("inf")
+            S.error = friendly_err(e) + " — أوقفنا المحاولات التلقائية حتى لا يقفل الراوتر حسابك. أدخل كلمة المرور الصحيحة بإعادة ربط الراوتر، أو جرّب زر «فحص الدخول»."
+        else:
+            S.error = friendly_err(e)
+            # تراجع تصاعدي: لا نزعج الراوتر بمحاولات متتالية (كلمة مرور خاطئة تقفل الراوتر)
+            S.next_router_try = time.time() + min(600, 30 * (2 ** min(S.router_fails - 1, 4)))
         return False, S.error
 
 
@@ -734,7 +744,7 @@ def poller():
                 network_watch()
             if time.time() - S.update.get("checked", 0) > 6 * 3600:
                 threading.Thread(target=check_update, daemon=True).start()
-            if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
+            if S.router is None and CFG.get("router_url") and not S.auth_dead and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
                 st = S.router.status()
@@ -1040,6 +1050,7 @@ def api_setup():
         S.router = None
     S.next_router_try = 0.0
     S.router_fails = 0
+    S.auth_dead = False
     ok, err = init_router()
     if not ok:
         return jsonify(error="router", message=err), 400
@@ -1086,6 +1097,10 @@ def api_router_login_test():
     else:
         msg = "تعذّر الدخول والسبب غير محدد — أعد الفحص بعد انتهاء القفل المؤقت."
     r["message"] = msg
+    if r.get("login"):
+        S.auth_dead = False
+        S.next_router_try = 0.0
+        init_router()
     return jsonify(r)
 
 
@@ -1112,6 +1127,7 @@ def api_router_select():
     if S.router:
         S.router.close()
     S.router = None
+    S.auth_dead = False
     ok, err = init_router()
     log("التبديل إلى " + (CFG.get("router_label") or CFG.get("router_url")))
     return jsonify(ok=ok, message=err)
