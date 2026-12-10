@@ -26,6 +26,7 @@ def drop(pattern, flags=re.S):
 
 # مكتبة بدل تطبيق
 s = s.replace('ApplicationVariant', 'LibraryVariant')
+s = s.replace('android.applicationVariants.all', 'android.libraryVariants.all')
 s = s.replace('alias(libs.plugins.android.application)', 'id("com.android.library")')
 s = s.replace('alias(libs.plugins.kotlin.android)', 'id("org.jetbrains.kotlin.android")')
 drop(r'\n    id\("checkstyle"\)')
