@@ -1,4 +1,4 @@
-مركز الشبكة NetCenter 7.2.0 — كل الأكواد في ملف واحد
+مركز الشبكة NetCenter 7.3.0 — كل الأكواد في ملف واحد
 ======================================================================
 
 قائمة الملفات:
@@ -429,7 +429,7 @@ data-ciphers-fallback AES-128-CBC
 import base64
 import json
 
-AGENT_VERSION = "7.2"
+AGENT_VERSION = "7.3"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -819,6 +819,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -848,7 +849,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.2.0"
+VERSION = "7.3.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -998,6 +999,7 @@ class State:
     new_router = None
     last_enforce = 0
     alerts: dict = {}
+    update: dict = {}
     alert_log: list = load_json(DATA / "alerts.json", [])
     cond_since: dict = {}
     seen5g = 0
@@ -1123,6 +1125,8 @@ def raise_alert(key, level, msg, **extra):
     del S.alert_log[200:]
     save_json(DATA / "alerts.json", S.alert_log)
     log("تنبيه: " + msg)
+    if level in ("r", "a", "g"):
+        threading.Thread(target=tg_send, args=("مركز الشبكة — تنبيه جديد:\n" + msg,), daemon=True).start()
 
 
 def clear_alert(key):
@@ -1132,12 +1136,194 @@ def clear_alert(key):
         save_json(DATA / "alerts.json", S.alert_log)
 
 
+# ============================================================ 7.3: إشعارات تيليجرام
+def _obf(s: str) -> str:
+    key = hashlib.sha256(CFG["secret"].encode()).digest()
+    return base64.b64encode(bytes(b ^ key[i % len(key)] for i, b in enumerate(s.encode()))).decode()
+
+
+def _deobf(s: str) -> str:
+    try:
+        key = hashlib.sha256(CFG["secret"].encode()).digest()
+        data = base64.b64decode(s)
+        return bytes(b ^ key[i % len(key)] for i, b in enumerate(data)).decode()
+    except Exception:
+        return ""
+
+
+def tg_cfg() -> dict:
+    return CFG.get("telegram") or {}
+
+
+def tg_send(text: str):
+    tg = tg_cfg()
+    token = _deobf(tg.get("token_obf", ""))
+    if not (tg.get("on") and token and tg.get("chat")):
+        return False, "off"
+    try:
+        payload = json.dumps({"chat_id": tg["chat"], "text": text}).encode()
+        req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage",
+                                     data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return (r.status == 200), "HTTP " + str(r.status)
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+# ============================================================ 7.3: التقرير اليومي
+REPORTS_FILE = DATA / "reports.json"
+REPORTS = load_json(REPORTS_FILE, [])
+
+
+def build_daily_report(day_start: float | None = None) -> dict:
+    now = time.time()
+    if day_start is None:
+        lt = time.localtime(now)
+        day_start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    day_end = day_start + 86400
+    ev = [e for e in S.events if day_start <= e.get("t", 0) < day_end]
+    al = [a for a in S.alert_log if day_start <= a.get("t", 0) < day_end]
+    alerts_n = sum(1 for a in al if a.get("level") in ("r", "a"))
+    resolved = sum(1 for a in al if a.get("level") == "ok")
+    repairs = sum(1 for e in ev if "إصلاح" in e.get("m", ""))
+    blocks = sum(1 for e in ev if "حظر" in e.get("m", ""))
+    vpn_c = sum(1 for e in ev if "VPN" in e.get("m", "") and "اتصال" in e.get("m", ""))
+    online = len(S.devcache or [])
+    date_s = time.strftime("%Y-%m-%d", time.localtime(day_start))
+    lines = [
+        f"الأجهزة على الشبكة الآن: {online}",
+        f"تنبيهات اليوم: {alerts_n}" + (f" (زال منها {resolved})" if resolved else ""),
+        f"عمليات إصلاح الشبكة: {repairs}",
+        f"عمليات الحظر: {blocks}",
+    ]
+    used = sum((USAGE.get(date_s) or {}).values())
+    if used:
+        lines.append(f"استهلاك الإنترنت: {used / 1e9:.1f} جيجابايت" if used >= 1e9 else f"استهلاك الإنترنت: {used / 1e6:.0f} ميجابايت")
+    if vpn_c:
+        lines.append(f"اتصالات VPN: {vpn_c}")
+    if not alerts_n:
+        lines.append("يوم هادئ، لا أعطال مسجلة.")
+    return {"date": date_s, "generated": now, "lines": lines,
+            "stats": {"devices": online, "alerts": alerts_n, "resolved": resolved,
+                      "repairs": repairs, "blocks": blocks, "vpn": vpn_c}}
+
+
+def report_text(rep: dict) -> str:
+    return "مركز الشبكة — التقرير اليومي " + rep["date"] + "\n" + "\n".join("• " + l for l in rep["lines"])
+
+
+def dailypoller():
+    time.sleep(60)
+    last = ""
+    while True:
+        now = time.localtime()
+        today = time.strftime("%Y-%m-%d", now)
+        if now.tm_hour == 23 and now.tm_min >= 55 and last != today:
+            last = today
+            try:
+                rep = build_daily_report()
+                REPORTS.insert(0, rep)
+                del REPORTS[30:]
+                save_json(REPORTS_FILE, REPORTS)
+                log("أُنشئ التقرير اليومي")
+                tg_send(report_text(rep))
+            except Exception as e:
+                log("تعذر إنشاء التقرير اليومي: " + f"{type(e).__name__}")
+        time.sleep(30)
+
+
+# ============================================================ 7.3: سجل استهلاك الإنترنت
+USAGE_FILE = DATA / "usage.json"
+USAGE = load_json(USAGE_FILE, {})
+
+
+def _usage_add(key: str, nbytes: float):
+    if nbytes <= 0:
+        return
+    day = time.strftime("%Y-%m-%d")
+    d = USAGE.setdefault(day, {})
+    d[key] = d.get(key, 0) + nbytes
+    while len(USAGE) > 31:
+        USAGE.pop(sorted(USAGE)[0], None)
+
+
+def usagepoller():
+    """كل دقيقة: MikroTik/Demo = عدادات لكل جهاز، Huawei = معدل السرعة الكلي (لا تتوفر أرقام لكل جهاز فيه)."""
+    time.sleep(45)
+    prev = {}
+    save_t = 0
+    while True:
+        try:
+            if S.router is not None:
+                if hasattr(S.router, "usage_snapshot"):
+                    snap = S.router.usage_snapshot() or {}
+                    ip2mac = {d.get("ip"): d.get("mac") for d in (S.devcache or []) if d.get("ip") and d.get("mac")}
+                    for ip, cur in snap.items():
+                        last = prev.get(ip)
+                        prev[ip] = cur
+                        if last is None:
+                            continue
+                        delta = cur - last if cur >= last else cur
+                        mac = ip2mac.get(ip)
+                        if mac and delta > 0:
+                            _usage_add(mac, delta)
+                else:
+                    st = S.router.status() or {}
+                    mb = (float(st.get("dl") or 0) + float(st.get("ul") or 0)) / 8.0
+                    if mb > 0:
+                        _usage_add("_total", mb * 60 * 1e6)
+        except Exception:
+            pass
+        if time.time() - save_t > 300:
+            save_t = time.time()
+            save_json(USAGE_FILE, USAGE)
+        time.sleep(60)
+
+
+# ============================================================ 7.3: التحديث التلقائي
+def _ver_tuple(s: str):
+    m = re.findall(r"\d+", s or "")
+    m = (m + ["0", "0", "0"])[:3]
+    return tuple(int(x) for x in m)
+
+
+def check_update(force: bool = False) -> dict:
+    u = S.update
+    if not force and time.time() - u.get("checked", 0) < 6 * 3600:
+        return u
+    u["checked"] = time.time()
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/abodaood/netcenter/releases/tags/latest",
+                                     headers={"User-Agent": "NetCenter/" + VERSION, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode())
+        latest, asset = "", ""
+        for a in data.get("assets", []):
+            m = re.match(r"NetCenter-Setup-(\d+\.\d+\.\d+)\.exe$", a.get("name", ""))
+            if m:
+                latest, asset = m.group(1), a.get("browser_download_url", "")
+                break
+        u["latest"] = latest or None
+        u["asset"] = asset
+        u["page"] = data.get("html_url", "")
+        u["notes"] = (data.get("body") or "")[:2000]
+        u["error"] = ""
+        if latest and _ver_tuple(latest) > _ver_tuple(VERSION) and u.get("announced") != latest:
+            u["announced"] = latest
+            log(f"يتوفر إصدار جديد {latest} (الحالي {VERSION})")
+            tg_send(f"مركز الشبكة: يتوفر إصدار جديد {latest} — حدّث من صفحة الإعدادات")
+    except Exception as e:
+        u["error"] = f"{type(e).__name__}: {e}"
+    return u
+
+
 # ============================================================ device usage schedules (بديل نت كافيه)
 ROS_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]  # الفهرس = weekday() في بايثون
 SCHED = load_json(SCHED_FILE, {})
 SCHED.setdefault("schedules", [])          # [{id,name,macs,start,end,days(0=اثنين),enabled,except_until}]
 SCHED.setdefault("sched_blocked", {})      # أجهزة حظرها الجدول (منفصلة تماماً عن اليدوي — لا يفك الجدول حظراً يدوياً أبداً)
 SCHED.setdefault("manual_blocked", {})     # أجهزة حظرها المستخدم يدوياً
+SCHED.setdefault("exam", {"on": False, "exempt": [], "blocked": {}})  # 7.3: وضع الاختبارات — طبقة ثالثة مستقلة
 
 
 def sched_save():
@@ -1224,10 +1410,54 @@ def sched_apply():
             pass
 
 
+def exam_apply():
+    """7.3: وضع الاختبارات — حظر فوري لكل الأجهزة ما عدا المستثناة، دون المساس بالحظر اليدوي أو المجدول."""
+    ex = SCHED["exam"]
+    if S.router is None or not getattr(S.router, "caps", {}).get("block"):
+        return
+    manual = SCHED["manual_blocked"]
+    sched_b = sched_blocked_macs()
+    changed = False
+    if ex.get("on"):
+        want = {d.get("mac") for d in (S.devcache or []) if d.get("mac") and d.get("mac") != "SELF"}
+        want -= set(ex.get("exempt") or []) | set(manual) | sched_b
+        for mac in sorted(want - set(ex["blocked"])):
+            try:
+                S.router.set_block(mac, "وضع الاختبارات", True)
+                ex["blocked"][mac] = time.time()
+                changed = True
+            except RuntimeError as e:
+                if "full" in str(e):
+                    raise_alert("exam_full", "r", "قائمة حظر الراوتر ممتلئة — وضع الاختبارات لا يحظر المزيد (حد هواوي 16 جهازاً)")
+                    break
+            except Exception:
+                pass
+        for mac in sorted(set(ex["blocked"]) - want - sched_b):
+            if mac not in manual:
+                try:
+                    S.router.set_block(mac, "", False)
+                except Exception:
+                    pass
+            ex["blocked"].pop(mac, None)
+            changed = True
+    else:
+        for mac in sorted(set(ex["blocked"])):
+            if mac not in manual and mac not in sched_b:
+                try:
+                    S.router.set_block(mac, "", False)
+                except Exception:
+                    pass
+            ex["blocked"].pop(mac, None)
+            changed = True
+    if changed:
+        sched_save()
+
+
 def schedpoller():
     while True:
         try:
             sched_apply()
+            exam_apply()
         except Exception:
             pass
         time.sleep(30)
@@ -1305,6 +1535,8 @@ def poller():
             if time.time() - last_net > 30:
                 last_net = time.time()
                 network_watch()
+            if time.time() - S.update.get("checked", 0) > 6 * 3600:
+                threading.Thread(target=check_update, daemon=True).start()
             if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
@@ -3347,6 +3579,160 @@ def api_limit():
     return jsonify(ok=True)
 
 
+@app.get("/api/usage")
+@admin_required
+def api_usage():
+    try:
+        days = max(1, min(31, int(request.args.get("days") or 7)))
+    except ValueError:
+        days = 7
+    keys = sorted(USAGE)[-days:]
+    names = _sched_names()
+    per_device = bool(S.router is not None and hasattr(S.router, "usage_snapshot"))
+    out = []
+    for k in keys:
+        day = USAGE[k]
+        out.append({"date": k, "total": sum(day.values()),
+                    "devices": {m: b for m, b in day.items() if m != "_total"}})
+    return jsonify(days=out, per_device=per_device,
+                   names={m: names.get(m, m) for k in keys for m in USAGE[k] if m != "_total"})
+
+
+# ============================================================ 7.3 APIs: وضع الاختبارات + الطابور الذكي
+@app.get("/api/exam")
+@admin_required
+def api_exam_get():
+    ex = SCHED["exam"]
+    names = _sched_names()
+    return jsonify(on=bool(ex.get("on")),
+                   exempt=[{"mac": m, "name": names.get(m, m)} for m in (ex.get("exempt") or [])],
+                   blocked=len(ex.get("blocked") or {}),
+                   supported=bool(S.router is not None and getattr(S.router, "caps", {}).get("block")))
+
+
+@app.post("/api/exam")
+@admin_required
+def api_exam_set():
+    j = request.json or {}
+    if S.router is None or not getattr(S.router, "caps", {}).get("block"):
+        return jsonify(error="unsupported", message="وضع الاختبارات يحتاج راوتراً يدعم الحظر"), 400
+    ex = SCHED["exam"]
+    if "exempt" in j:
+        ex["exempt"] = [R.norm_mac(m) or m for m in (j.get("exempt") or []) if m]
+    if "on" in j:
+        ex["on"] = bool(j["on"])
+        log("تفعيل وضع الاختبارات — حظر كل الأجهزة غير المستثناة" if ex["on"] else "إيقاف وضع الاختبارات — إعادة الأجهزة")
+        tg_send("مركز الشبكة: " + ("فُعّل وضع الاختبارات" if ex["on"] else "أُوقف وضع الاختبارات"))
+    sched_save()
+    exam_apply()
+    return api_exam_get()
+
+
+@app.post("/api/features")
+@admin_required
+def api_features_set():
+    j = request.json or {}
+    if "smart_repair" in j:
+        CFG["smart_repair"] = bool(j["smart_repair"])
+        save_json(CFG_FILE, CFG)
+        log("الطابور الذكي للإصلاح: " + ("مفعّل" if CFG["smart_repair"] else "متوقف"))
+    return jsonify(ok=True, smart_repair=bool(CFG.get("smart_repair")))
+
+
+@app.get("/api/features")
+@admin_required
+def api_features_get():
+    return jsonify(smart_repair=bool(CFG.get("smart_repair")))
+
+
+# ============================================================ 7.3 APIs: تيليجرام + التقرير + التحديث
+@app.get("/api/telegram")
+@admin_required
+def api_telegram_get():
+    tg = tg_cfg()
+    return jsonify(on=bool(tg.get("on")), chat=tg.get("chat", ""), has_token=bool(tg.get("token_obf")))
+
+
+@app.post("/api/telegram")
+@admin_required
+def api_telegram_set():
+    j = request.json or {}
+    tg = tg_cfg()
+    if j.get("token"):
+        tg["token_obf"] = _obf(str(j["token"]).strip())
+    if "chat" in j:
+        tg["chat"] = str(j["chat"]).strip()
+    if "on" in j:
+        tg["on"] = bool(j["on"])
+    CFG["telegram"] = tg
+    save_json(CFG_FILE, CFG)
+    log("تحديث إعدادات إشعارات تيليجرام (" + ("مفعّلة" if tg.get("on") else "متوقفة") + ")")
+    return jsonify(ok=True)
+
+
+@app.post("/api/telegram/test")
+@admin_required
+def api_telegram_test():
+    if not tg_cfg().get("token_obf") and not tg_cfg().get("on"):
+        return jsonify(error="cfg", message="احفظ رمز البوت ومعرّف المحادثة أولاً"), 400
+    ok, err = tg_send("مركز الشبكة: اختبار الإشعارات نجح")
+    if ok:
+        return jsonify(ok=True)
+    return jsonify(error="tg", message="فشل الإرسال — تحقق من الرمز والمعرّف (" + err + ")"), 400
+
+
+@app.get("/api/report/daily")
+@admin_required
+def api_report_daily():
+    return jsonify(report=build_daily_report())
+
+
+@app.get("/api/report/history")
+@admin_required
+def api_report_history():
+    return jsonify(reports=REPORTS)
+
+
+@app.get("/api/update")
+@admin_required
+def api_update_get():
+    u = check_update()
+    latest = u.get("latest")
+    return jsonify(current=VERSION, latest=latest,
+                   available=bool(latest and _ver_tuple(latest) > _ver_tuple(VERSION)),
+                   page=u.get("page", ""), asset=u.get("asset", ""), notes=u.get("notes", ""),
+                   error=u.get("error", ""), checked=u.get("checked", 0),
+                   frozen=bool(getattr(sys, "frozen", False)))
+
+
+@app.post("/api/update/check")
+@admin_required
+def api_update_check():
+    check_update(force=True)
+    return api_update_get()
+
+
+@app.post("/api/update/apply")
+@admin_required
+def api_update_apply():
+    if not getattr(sys, "frozen", False):
+        return jsonify(error="mode", message="التحديث التلقائي متاح في النسخة المثبّتة فقط — للنسخة المحمولة نزّل الإصدار الجديد واستبدل الملفات"), 400
+    u = check_update(force=True)
+    if not (u.get("asset") and u.get("latest") and _ver_tuple(u["latest"]) > _ver_tuple(VERSION)):
+        return jsonify(error="none", message="لا يوجد إصدار أحدث حالياً"), 400
+    try:
+        tmp = Path(tempfile.gettempdir()) / ("NetCenter-Setup-" + u["latest"] + ".exe")
+        req = urllib.request.Request(u["asset"], headers={"User-Agent": "NetCenter/" + VERSION})
+        with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        subprocess.Popen([str(tmp), "/VERYSILENT", "/NORESTART", "/SP-", "/SUPPRESSMSGBOXES"])
+        log(f"بدأ تثبيت التحديث {u['latest']}")
+        threading.Thread(target=lambda: (time.sleep(3), os._exit(0)), daemon=True).start()
+        return jsonify(ok=True, message=f"جارٍ تثبيت الإصدار {u['latest']} — شغّل البرنامج من اختصار سطح المكتب بعد دقيقة")
+    except Exception as e:
+        return jsonify(error="dl", message="تعذر التحديث: " + f"{type(e).__name__}: {e}"), 400
+
+
 # ============================================================ جدولة استخدام الأجهزة
 def _sched_names():
     return {d.get("mac"): d.get("name") for d in (S.devcache or []) if d.get("mac")}
@@ -3438,7 +3824,7 @@ def api_schedule_do():
 
 
 # ============================================================ إصلاح الشبكة
-def _repair_job(say, mac=None, netonly=False, allnet=False):
+def _repair_job(say, mac=None, netonly=False, allnet=False, _depth=0):
     ok = True
     if allnet:
         say("إصلاح شبكة الخادم نفسه…")
@@ -3486,6 +3872,23 @@ def _repair_job(say, mac=None, netonly=False, allnet=False):
                     say("تعذّر الفصل وإعادة الوصل: " + str(ex)[:120])
                     ok = False
     say("اكتمل الإصلاح" if ok else "اكتمل الإصلاح مع ملاحظات — راجع الأسطر أعلاه")
+    if not ok and _depth == 0 and not allnet:
+        say("الطابور الذكي: إعادة المحاولة من جهة الراوتر بعد دقيقة…")
+        time.sleep(60)
+        ok = _repair_job(say, mac=mac, netonly=netonly, allnet=False, _depth=1)
+    if not ok and _depth == 1 and CFG.get("smart_repair") and S.router is not None and getattr(S.router, "caps", {}).get("reboot"):
+        say("الطابور الذكي: الخطوات المعتادة لم تُجدِ — إعادة تشغيل الراوتر (مفعّلة من الإعدادات)…")
+        try:
+            S.router.reboot()
+            log("الطابور الذكي: أُعيد تشغيل الراوتر بعد تعذّر الإصلاح")
+            tg_send("مركز الشبكة: تعذّر إصلاح جهاز تلقائياً، فأُعيد تشغيل الراوتر (الطابور الذكي)")
+            S.router = None
+            S.next_router_try = time.time() + 45
+            say("أُعيد تشغيل الراوتر — سيعود الاتصال خلال دقيقة تقريباً")
+        except Exception as e:
+            say("تعذّرت إعادة تشغيل الراوتر: " + str(e)[:120])
+    elif not ok and _depth == 1:
+        say("الطابور الذكي: استنفدت الخطوات التلقائية — راجع الجهاز يدوياً أو فعّل إعادة تشغيل الراوتر من الإعدادات")
     return ok
 
 
@@ -3809,6 +4212,8 @@ def main():
     threading.Thread(target=devpoller, daemon=True).start()
     threading.Thread(target=schedpoller, daemon=True).start()
     threading.Thread(target=healthpoller, daemon=True).start()
+    threading.Thread(target=dailypoller, daemon=True).start()
+    threading.Thread(target=usagepoller, daemon=True).start()
 
     def remote_autostart():
         time.sleep(4)
@@ -4584,6 +4989,15 @@ class DemoRouter:
         else:
             self.limits.pop(mac, None)
 
+    def usage_snapshot(self):
+        """عدادات بايت تراكمية لكل جهاز (محاكاة للعرض والاختبار)."""
+        import random as _r
+        if not hasattr(self, "_usage"):
+            self._usage = {}
+        for mac, name, ip, iface, band in self.devs:
+            self._usage[ip] = self._usage.get(ip, 0) + _r.randint(0, 5 * 1024 * 1024)
+        return dict(self._usage)
+
     def set_schedule(self, macs, start, end, days, sid):
         self.schedules[sid] = {"macs": list(macs), "start": start, "end": end, "days": list(days)}
 
@@ -4995,6 +5409,27 @@ class MikroTikRouter:
                 down = f"{int(float(down_mbps or 0) * 1000)}k" if down_mbps else "0"
                 Q.add(name=name, target=f"{ip}/32", **{"max-limit": f"{up}/{down}", "comment": NC})
             return True
+        return self._run(f)
+
+    def usage_snapshot(self):
+        """عدادات بايت تراكمية لكل IP من محاسبة RouterOS (تُفعّل تلقائياً)."""
+        def f(a):
+            try:
+                self._p(a, "ip", "accounting").set(enabled="yes")
+            except Exception:
+                pass
+            out = {}
+            try:
+                for s in self._p(a, "ip", "accounting", "snapshot"):
+                    b = int(s.get("bytes", 0) or 0)
+                    for side in ("src-address", "dst-address"):
+                        ip = str(s.get(side, "")).split(":")[0]
+                        if ip.startswith(("10.", "192.168.", "172.")):
+                            out[ip] = out.get(ip, 0) + b
+                            break
+            except Exception:
+                pass
+            return out
         return self._run(f)
 
     def url_list(self):
@@ -6267,12 +6702,12 @@ jobs:
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
 
-      - name: Python edition zip (NetCenter-Python-7.2.0.zip)
+      - name: Python edition zip (NetCenter-Python-7.3.0.zip)
         shell: pwsh
         run: |
           New-Item -ItemType Directory staging | Out-Null
           Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
-          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.2.0.zip
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.3.0.zip
           Remove-Item staging -Recurse -Force
 
       - name: Installer (Inno Setup)
@@ -6280,9 +6715,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.2.0'
+          $env:NC_VERSION = '7.3.0'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.2.0.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.3.0.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -6315,7 +6750,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 720/; s/versionName "1.0"/versionName "7.2.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 730/; s/versionName "1.0"/versionName "7.3.0"/' android/app/build.gradle
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
@@ -6333,13 +6768,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.2.0.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.3.0.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.2.0.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.3.0.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.2.0.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.3.0.apk }
 
   release:
     needs: [windows, android]
@@ -6356,11 +6791,11 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.2.0**
-            - `NetCenter-Setup-7.2.0.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
-            - `NetCenter-Portable-7.2.0.zip` — نسخة بدون تثبيت.
-            - `NetCenter-Python-7.2.0.zip` — نسخة بايثون (Start-NetCenter.bat).
-            - `NetCenter-7.2.0.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            **مركز الشبكة NetCenter 7.3.0**
+            - `NetCenter-Setup-7.3.0.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.3.0.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.3.0.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.3.0.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
 
 ########################################################################
@@ -6573,6 +7008,46 @@ jobs:
           $v = Invoke-RestMethod "$B/api/vpn" -WebSession $W
           if (-not $v.favorites -or $v.favorites.Count -lt 1) { throw 'no vpn favorites' }
           "vpn favorites: $(($v.favorites | ForEach-Object { $_.cc }) -join ', ')"
+
+          # 7.3: exam mode
+          $ex = J '/api/exam' @{ on = $true; exempt = @('E4:A7:C5:99:AA:05') }
+          if (-not $ex.on -or $ex.blocked -lt 1) { throw 'exam mode did not block' }
+          "exam mode on: $($ex.blocked) devices blocked"
+          $ex = J '/api/exam' @{ on = $false }
+          if ($ex.blocked -ne 0) { throw 'exam mode did not restore' }
+          'exam mode off: all restored'
+
+          # 7.3: usage log (demo router = per-device)
+          $us = Invoke-RestMethod "$B/api/usage?days=7" -WebSession $W
+          if (-not $us.per_device) { throw 'usage should be per-device on demo' }
+          'usage route OK (per-device)'
+
+          # 7.3: daily report
+          $rp = Invoke-RestMethod "$B/api/report/daily" -WebSession $W
+          if (-not $rp.report.date -or $rp.report.lines.Count -lt 3) { throw 'daily report malformed' }
+          "daily report OK: $($rp.report.lines.Count) lines"
+
+          # 7.3: telegram settings (no token = off)
+          $tg = Invoke-RestMethod "$B/api/telegram" -WebSession $W
+          if ($tg.on) { throw 'telegram should be off by default' }
+          J '/api/telegram' @{ chat = '1'; on = $false } | Out-Null
+          'telegram settings OK'
+
+          # 7.3: smart repair toggle
+          $ft = J '/api/features' @{ smart_repair = $true }
+          if (-not $ft.smart_repair) { throw 'smart_repair not saved' }
+          J '/api/features' @{ smart_repair = $false } | Out-Null
+          'smart repair toggle OK'
+
+          # 7.3: update check (repo may be private -> error allowed, version must read)
+          $up = Invoke-RestMethod "$B/api/update" -WebSession $W
+          if ($up.current -ne '7.3.0') { throw "unexpected version $($up.current)" }
+          "update route OK (current $($up.current); latest: $($up.latest))"
+
+          # 7.3: per-device speed limit set/clear (set_limit)
+          J '/api/devices/limit' @{ ip = '192.168.8.112'; mac = 'B2:9F:1A:33:44:02'; down = 10; up = 2 } | Out-Null
+          J '/api/devices/limit' @{ ip = '192.168.8.112'; mac = 'B2:9F:1A:33:44:02'; down = 0; up = 0 } | Out-Null
+          'speed limit set/clear OK'
 
           # net-cafe API is gone
           try { Invoke-RestMethod "$B/api/hotspot" -WebSession $W | Out-Null; throw 'hotspot route still exists' }
@@ -6887,7 +7362,7 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.2.0"
+  #define AppVer "7.3.0"
 #endif
 
 [Setup]
@@ -6987,13 +7462,13 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='NetCenter
 ### FILE: packaging/version.txt
 ########################################################################
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(7, 2, 0, 0), prodvers=(7, 2, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  ffi=FixedFileInfo(filevers=(7, 3, 0, 0), prodvers=(7, 3, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[StringFileInfo([StringTable('040104B0', [
     StringStruct('CompanyName', 'NetCenter'),
     StringStruct('FileDescription', 'NetCenter - Network Center'),
-    StringStruct('FileVersion', '7.2.0'),
+    StringStruct('FileVersion', '7.3.0'),
     StringStruct('ProductName', 'NetCenter'),
-    StringStruct('ProductVersion', '7.2.0'),
+    StringStruct('ProductVersion', '7.3.0'),
     StringStruct('LegalCopyright', '(c) 2026 NetCenter')])]),
     VarFileInfo([VarStruct('Translation', [0x0401, 1200])])])
 
@@ -7674,7 +8149,7 @@ V.devices={
   <div id="dvIp" class="${ST.dvt==='ip'?'':'hide'}"><p class="muted">جارٍ القراءة…</p></div><div id="dvList" class="${ST.dvt==='ip'?'hide':''}">
   <div class="search">${ic('search',20)}<input id="dq" placeholder="ابحث بالاسم أو IP أو MAC" value="${esc(ST.q)}" autocomplete="off"></div>
   <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dScanAll" style="flex:1">${ic('pulse',18)} فحص اتصال الكل</button><button class="btn soft" id="dLan" style="flex:1">${ic('search',18)} مسح الشبكة</button></div>
-  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dHealth" style="flex:1">${ic('bolt',18)} تشخيص الأعطال</button><button class="btn soft" id="dRepairAll" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button></div>
+  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dHealth" style="flex:1">${ic('bolt',18)} تشخيص الأعطال</button><button class="btn soft" id="dRepairAll" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button><button class="btn soft" id="dExam" style="flex:1">${ic('lock',18)} وضع الاختبارات</button></div>
   <div class="seg" id="dfil" style="margin-bottom:12px">${[['all','الكل'],['on','متصل'],['blocked','محظور'],['new','جديد'],['scanned','من المسح'],['wifi24','2.4 غيغاهرتز']].map(([k,l])=>`<button data-f="${k}" class="${ST.filter===k?'on':''}">${l}</button>`).join('')}</div>
   <div class="card" style="padding:6px"><div class="dlist" id="dl"></div></div>
   <div id="dCapNote"></div></div>`,
@@ -7690,6 +8165,8 @@ V.devices={
   $('#dHealth').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='يفحص الشبكة…';try{await api('/api/health/check',{body:{}});alertsSheet()}catch(x){toast(x.message)}b.disabled=false;b.innerHTML=ic('bolt',18)+' تشخيص الأعطال'};
   $('#dRepairAll').onclick=async()=>{if(!(await confirmSheet('إصلاح الشبكة كلها؟','يُصلح الخادم، ويرسل الإصلاح لكل جهاز عليه العميل، ويعيد حجز عناوين IP، ويفصل كل جهاز 5 ثوانٍ ويعيد وصله. الأجهزة المحظورة (يدوي أو بجدول) لا تُمس.','إصلاح الكل')))return;
     try{const r=await api('/api/repair',{body:{all:true}});jobFollow(r.job,'إصلاح الشبكة — كل الأجهزة')}catch(e){toast(e.message,4000)}};
+  $('#dExam').onclick=examSheet;
+  api('/api/exam').then(x=>{if(x.on){const b=$('#dExam');b.classList.remove('soft');b.classList.add('acc');b.innerHTML=ic('lock',18)+` وضع الاختبارات يعمل (${x.blocked})`}}).catch(()=>{});
  },
  update(){
   const el=$('#dl');if(!el)return;const q=ST.q.trim().toLowerCase();
@@ -7724,7 +8201,8 @@ function devSheet(mac){
    <div class="${caps().limits?'':'hide'}"><h3 style="font-size:16px;margin:20px 0 6px">حد السرعة لهذا الجهاز</h3>
    <p class="muted" style="margin:0 0 8px">بالميجابت — اتركه فارغاً أو 0 لإلغاء الحد.${d.limit?` الحالي: تنزيل <b class="num">${d.limit.down||'∞'}</b> / رفع <b class="num">${d.limit.up||'∞'}</b>`:''}</p>
    <div class="row" style="padding:0;gap:8px"><input id="sLd" class="num" inputmode="decimal" placeholder="تنزيل" value="${d.limit&&d.limit.down||''}"><input id="sLu" class="num" inputmode="decimal" placeholder="رفع" value="${d.limit&&d.limit.up||''}">
-     <button class="btn acc" id="sLim">تطبيق</button></div></div>
+     <button class="btn acc" id="sLim">تطبيق</button></div>
+   <div class="btns" style="margin-top:8px;gap:6px">${[1,5,10,50].map(v=>`<button class="btn sm ghost prLim" data-v="${v}">${v}</button>`).join('')}<button class="btn sm ghost prLim" data-v="0">بلا حد</button></div></div>
    <div class="btns ${caps().block===false?'hide':''}" style="margin-top:22px">${d.blocked?`<button class="btn acc wide" id="sBlk">فك الحظر وإرجاع الاتصال</button>`:`<button class="btn red wide" id="sBlk">${ic('lock',18)} حظر من الشبكة</button>`}</div>`,
   b=>{
    const showChk=r=>{const P={445:'مشاركة ملفات',3389:'سطح مكتب بعيد',9100:'طابعة',631:'طابعة IPP',80:'ويب',1433:'SQL'};
@@ -7732,6 +8210,7 @@ function devSheet(mac){
        <span>${Object.entries(r.ports||{}).filter(([k,v])=>v).map(([k])=>P[k]||k).join(' · ')||'لا خدمات مفتوحة'}</span></div></div>`};
    if(ST.chk&&ST.chk[d.ip])showChk(ST.chk[d.ip]);
    const lb=b.querySelector('#sLim');if(lb)lb.onclick=async()=>{try{await api('/api/devices/limit',{body:{mac:d.mac,ip:d.ip,name:devName(d),down:b.querySelector('#sLd').value,up:b.querySelector('#sLu').value}});toast('تم تطبيق حد السرعة');ST._dt=0}catch(e){toast(e.message)}};
+   b.querySelectorAll('.prLim').forEach(p=>p.onclick=()=>{const v=+p.dataset.v;b.querySelector('#sLd').value=v||'';b.querySelector('#sLu').value=v?Math.max(1,Math.round(v/5)):'';});
    const wb=b.querySelector('#sWol');if(wb)wb.onclick=async()=>{try{await api('/api/wol',{body:{mac:d.mac}});toast('أُرسل أمر التشغيل — يعمل إذا كانت خاصية Wake-on-LAN مفعّلة في الجهاز',5000)}catch(e){toast(e.message)}};
    b.querySelector('#sChk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk=ST.chk||{};ST.chk[d.ip]=r;showChk(r)}catch(err){toast(err.message)}btn.disabled=false};
    b.querySelector('#sRep').onclick=async()=>{try{const r=await api('/api/repair',{body:{mac:d.mac}});jobFollow(r.job,'إصلاح الشبكة — '+devName(d))}catch(e){toast(e.message,4000)}};
@@ -7742,6 +8221,23 @@ function devSheet(mac){
      if(!d.blocked&&!(await confirmSheet('حظر «'+devName(d)+'»؟','سينقطع اتصاله بالشبكة فوراً، ولن يستطيع الاتصال حتى تفك الحظر.','حظر')))return;
      try{await api('/api/devices/block',{body:{mac,name:devName(d),block:!d.blocked}});toast(d.blocked?'تم فك الحظر':'تم حظر الجهاز');closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
   });
+}
+
+async function examSheet(){
+  let x;try{x=await api('/api/exam')}catch(e){toast(e.message);return}
+  if(x.on){
+    if(!(await confirmSheet('إيقاف وضع الاختبارات؟','يرجع الاتصال لكل الأجهزة التي حظرها الوضع. الحظر اليدوي والمجدول يبقى كما هو.','إيقاف الوضع')))return;
+    try{await api('/api/exam',{body:{on:false}});toast('أُوقف وضع الاختبارات — رجعت الأجهزة');refresh(true)}catch(e){toast(e.message,4000)}return}
+  const devs=(ST.devices||[]).filter(d=>d.mac&&d.mac!=='SELF');
+  const exm=new Set((x.exempt||[]).map(e=>e.mac));
+  openSheet(`<h2 style="font-size:20px;margin-bottom:6px">${ic('lock',20)} وضع الاختبارات</h2>
+   <p class="muted">يحظر الإنترنت فوراً عن كل الأجهزة ما عدا المستثناة أدناه (مثل جهازك وجهاز المعلم)، ويستمر حتى توقفه. لا يمس الحظر اليدوي أو جداول الاستخدام.</p>
+   <div style="max-height:320px;overflow:auto;margin:10px 0">${devs.map(d=>`<label class="row" style="padding:8px 4px"><span class="k">${ic(d.kind||'pc',16)} ${esc(devName(d))}</span><input type="checkbox" class="sw xex" data-m="${esc(d.mac)}" ${exm.has(d.mac)?'checked':''}></label>`).join('')||'<p class="muted">لا أجهزة معروفة بعد.</p>'}</div>
+   <button class="btn red wide" id="xGo">${ic('lock',18)} تفعيل — حظر كل ما عداه</button>`,
+  b=>{b.querySelector('#xGo').onclick=async()=>{
+    if(!(await confirmSheet('تفعيل وضع الاختبارات؟','ينقطع الإنترنت فوراً عن كل جهاز غير مستثنى حتى توقف الوضع.','تفعيل')))return;
+    const list=[...b.querySelectorAll('.xex')].filter(c=>c.checked).map(c=>c.dataset.m);
+    try{const r=await api('/api/exam',{body:{on:true,exempt:list}});closeSheet();toast(`وضع الاختبارات يعمل — حُظر ${r.blocked} جهاز`,4500);refresh(true)}catch(e){toast(e.message,4000)}}});
 }
 
 async function ipPlanSheet(){
@@ -7767,6 +8263,28 @@ async function ipPlanSheet(){
 function showISub(){const k=ST.isub||'signal';$('#isig').classList.toggle('hide',k!=='signal');const el=$('#iother');if(k==='signal'){el.innerHTML='';return}el.innerHTML='<p class="muted">جارٍ القراءة…</p>';ISUB[k](el).catch(e=>{if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`})}
 const msC=ms=>ms==null?'var(--red)':ms<60?'var(--acc)':ms<150?'var(--amb)':'var(--red)';
 const ISUB={
+ async usage(el){
+  const fmt=b=>b>=1e9?(b/1e9).toFixed(1)+' جيجا':(b/1e6).toFixed(0)+' ميجا';
+  const U=await api('/api/usage?days=7');
+  const days=U.days||[];const today=days.length?days[days.length-1]:{devices:{},total:0,date:''};
+  const devs=Object.entries(today.devices||{}).sort((a,b)=>b[1]-a[1]);const max=devs.length?devs[0][1]:1;
+  const nm=m=>esc((U.names||{})[m]||m);
+  const bar=(v,mx,c)=>`<div style="background:var(--bg2);border-radius:6px;height:8px"><div style="background:${c};height:8px;border-radius:6px;width:${Math.max(2,Math.round(v/mx*100))}%"></div></div>`;
+  el.innerHTML=`<div class="card"><h2>${ic('db',18)} استهلاك اليوم <span class="r muted num">${esc(today.date||'')}</span></h2>
+   ${devs.length?devs.map(([m,b])=>`<div style="margin:10px 0"><div class="row" style="padding:0"><span class="k" style="font-size:14px">${nm(m)}</span><b class="num" style="font-size:13px">${fmt(b)}</b></div>${bar(b,max,'var(--acc)')}</div>`).join('')
+    :(U.per_device===false?'<div class="alertc a">هذا الراوتر لا يوفّر استهلاكاً لكل جهاز — يظهر الإجمالي فقط. التفصيل لكل جهاز متاح مع راوترات MikroTik.</div>':'<p class="muted">لا بيانات بعد — يُجمَّع الاستهلاك كل دقيقة ويُحفظ 31 يوماً.</p>')}
+   <p class="muted" style="margin:10px 0 0">إجمالي اليوم: <b class="num">${fmt(today.total||0)}</b></p></div>
+  <div class="card"><h2>${ic('list',18)} آخر 7 أيام</h2>
+   ${days.length?days.map(d=>`<div style="margin:10px 0"><div class="row" style="padding:0"><span class="k num" style="font-size:13px">${esc(d.date)}</span><b class="num" style="font-size:13px">${fmt(d.total||0)}</b></div>${bar(d.total||0,Math.max(...days.map(x=>x.total||0),1),'var(--amb)')}</div>`).join(''):'<p class="muted">لا بيانات بعد.</p>'}</div>
+  <div class="card"><h2>${ic('files',18)} التقرير اليومي <span class="r"><button class="btn sm ghost" id="uRep">عرض تقرير اليوم</button></span></h2>
+   <div id="uRepBody"><p class="muted">ملخص تلقائي يُنشأ 11:55 مساءً ويُحفظ 30 يوماً، ويصلك على تيليجرام إن فعّلت الإشعارات من الإعدادات.</p></div><div id="uHist"></div></div>`;
+  el.querySelector('#uRep').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
+   try{const r=await api('/api/report/daily');
+    el.querySelector('#uRepBody').innerHTML=`<div class="alertc g" style="margin-top:8px">${r.report.lines.map(l=>`<div style="flex-basis:100%">${esc(l)}</div>`).join('')}</div>`;
+    const hs=await api('/api/report/history');
+    el.querySelector('#uHist').innerHTML=(hs.reports||[]).slice(0,7).map(x=>`<div class="ev"><time class="num">${esc(x.date)}</time><span>تنبيهات ${x.stats.alerts} · إصلاحات ${x.stats.repairs}</span></div>`).join('');
+   }catch(x){toast(x.message)}b.disabled=false};
+ },
  async vpn(el){
   const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
   const on=!!st.target;const tgt={pc:'هذا الكمبيوتر',router:'الراوتر (كل الشبكة)'}[st.target]||'';
@@ -8188,7 +8706,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
+const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['usage','الاستهلاك والتقارير'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">
@@ -8321,6 +8839,18 @@ V.more={
    <div class="row ${caps().signal===false?'hide':''}"><span class="k">نبّهني إذا فقد الراوتر شبكة 5G</span><input type="checkbox" class="sw" id="a5" aria-label="تنبيه فقد 5G"></div>
    <p class="muted" style="margin:4px 0 10px">كل فحص يستهلك نحو 10 ميجابايت. التنبيه يظهر هنا وعلى الجرس في الأعلى، وانقطاع الإنترنت يُنبَّه عنه دائماً.</p>
    <button class="btn acc wide" id="aSave">حفظ إعدادات التنبيه</button></div>
+  <div class="card"><h2>${ic('bolt',20)} إشعارات تيليجرام</h2>
+   <p class="muted" style="margin:0 0 10px">توصلك التنبيهات والتقرير اليومي على تيليجرام. أنشئ بوتاً مجانياً من <b dir="ltr">@BotFather</b> وأرسل له رسالة، وخذ معرّف محادثتك من <b dir="ltr">@userinfobot</b>.</p>
+   <label class="f" for="tgTok">رمز البوت</label><input id="tgTok" dir="ltr" autocomplete="off">
+   <label class="f" for="tgChat">معرّف المحادثة</label><input id="tgChat" dir="ltr" class="num" inputmode="numeric">
+   <div class="row"><span class="k">تفعيل الإشعارات</span><input type="checkbox" class="sw" id="tgOn" aria-label="تفعيل"></div>
+   <div class="btns"><button class="btn acc" id="tgSave" style="flex:1">حفظ</button><button class="btn soft" id="tgTest" style="flex:1">رسالة اختبار</button></div></div>
+  <div class="card"><h2>${ic('gear',20)} الطابور الذكي للإصلاح</h2>
+   <div class="row"><span class="k">إعادة تشغيل الراوتر تلقائياً عند تعذّر الإصلاح</span><input type="checkbox" class="sw" id="smRep" aria-label="الطابور الذكي"></div>
+   <p class="muted" style="margin:4px 0 0">عند فشل إصلاح جهاز يعيد البرنامج المحاولة بعد دقيقة، ثم يعيد تشغيل الراوتر كحل أخير (ينقطع الإنترنت دقيقتين).</p></div>
+  <div class="card"><h2>${ic('files',20)} تحديث البرنامج</h2>
+   <div id="upBody"><p class="muted">يفحص تلقائياً كل 6 ساعات.</p></div>
+   <div class="btns"><button class="btn soft" id="upChk" style="flex:1">تحقق الآن</button><button class="btn acc hide" id="upGo" style="flex:1">تثبيت التحديث</button></div></div>
   <div class="card"><h2>${ic('files',20)} حفظ إعدادات الشبكة</h2>
    <p class="muted" style="margin:0 0 10px">ملف واحد يحفظ: الراوترات المحفوظة، الترددات المقفلة، أسماء الأجهزة، عناوين IP الثابتة، الأجهزة المحظورة، والتنبيهات. استعده لاحقاً أو على كمبيوتر آخر.</p>
    <a class="btn soft wide" href="/api/backup" id="bkDl">تنزيل نسخة احتياطية</a>
@@ -8352,6 +8882,19 @@ V.more={
     const fd=new FormData();fd.append('file',f);fd.append('apply',$('#bkApply').checked?'1':'0');
     try{const r=await fetch('/api/restore',{method:'POST',body:fd,credentials:'same-origin'});const j=await r.json();if(!r.ok)throw new Error(j.message||'تعذّرت الاستعادة');
       toast('تمت الاستعادة'+(j.applied&&j.applied.length?' وطُبّق: '+j.applied.slice(0,3).join('، '):''),4500);refresh(true)}catch(e){toast(e.message,4500)}};
+  try{const T=await api('/api/telegram');if(T.has_token)$('#tgTok').placeholder='محفوظ — اتركه فارغاً لإبقائه';$('#tgChat').value=T.chat||'';$('#tgOn').checked=!!T.on}catch(e){}
+  $('#tgSave').onclick=async()=>{try{const bd={chat:$('#tgChat').value.trim(),on:$('#tgOn').checked};const t=$('#tgTok').value.trim();if(t)bd.token=t;await api('/api/telegram',{body:bd});$('#tgTok').value='';toast('تم الحفظ')}catch(e){toast(e.message)}};
+  $('#tgTest').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await api('/api/telegram/test',{body:{}});toast('أُرسلت — تحقق من تيليجرام')}catch(x){toast(x.message,4500)}b.disabled=false};
+  try{const F=await api('/api/features');$('#smRep').checked=!!F.smart_repair}catch(e){}
+  $('#smRep').onchange=async e=>{try{await api('/api/features',{body:{smart_repair:e.target.checked}});toast(e.target.checked?'الطابور الذكي مفعّل':'الطابور الذكي متوقف')}catch(x){e.target.checked=!e.target.checked;toast(x.message)}};
+  const upShow=u=>{const ub=$('#upBody');if(!ub)return;
+    ub.innerHTML=u.error?`<div class="alertc a" style="font-size:13px">تعذّر الفحص — ${u.error.includes('404')?'المستودع خاص حالياً، والتحديث التلقائي يتطلب مستودعاً عاماً':esc(u.error)}</div>`
+     :(u.available?`<div class="alertc g"><b>يتوفر الإصدار ${esc(u.latest)}</b> (الحالي ${esc(u.current)})</div>`:`<p class="muted">أنت على أحدث إصدار (${esc(u.current)}).</p>`);
+    const g=$('#upGo');g.classList.toggle('hide',!(u.available&&u.frozen));if(u.latest)g.textContent='تثبيت '+u.latest};
+  api('/api/update').then(upShow).catch(()=>{});
+  $('#upChk').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{upShow(await api('/api/update/check',{body:{}}))}catch(x){toast(x.message)}b.disabled=false};
+  $('#upGo').onclick=async()=>{if(!(await confirmSheet('تثبيت التحديث؟','ينزّل الإصدار الجديد ويثبّته صامتاً. يتوقف البرنامج لحظة التثبيت — شغّله بعدها من اختصار سطح المكتب.','تثبيت')))return;
+    try{const r=await api('/api/update/apply',{body:{}});toast(r.message||'يجري التحديث…',6000)}catch(e){toast(e.message,4500)}};
   $('#mPinSave').onclick=async()=>{try{await api('/api/settings',{body:{new_pin:$('#mPin').value}});$('#mPin').value='';toast('تم تغيير الرمز')}catch(e){toast(e.message)}};
   $('#mOut').onclick=async()=>{await api('/api/logout',{body:{}});showLock()};
   $('#mReboot').onclick=async()=>{if(!(await confirmSheet('إعادة تشغيل الراوتر؟','ينقطع الإنترنت عن كل الأجهزة دقيقتين تقريباً.','إعادة التشغيل')))return;try{await api('/api/router/reboot',{body:{}});toast('يعيد التشغيل… انتظر دقيقتين',5000)}catch(e){toast(e.message)}};

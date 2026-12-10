@@ -119,6 +119,46 @@ jobs:
           if (-not $v.favorites -or $v.favorites.Count -lt 1) { throw 'no vpn favorites' }
           "vpn favorites: $(($v.favorites | ForEach-Object { $_.cc }) -join ', ')"
 
+          # 7.3: exam mode
+          $ex = J '/api/exam' @{ on = $true; exempt = @('E4:A7:C5:99:AA:05') }
+          if (-not $ex.on -or $ex.blocked -lt 1) { throw 'exam mode did not block' }
+          "exam mode on: $($ex.blocked) devices blocked"
+          $ex = J '/api/exam' @{ on = $false }
+          if ($ex.blocked -ne 0) { throw 'exam mode did not restore' }
+          'exam mode off: all restored'
+
+          # 7.3: usage log (demo router = per-device)
+          $us = Invoke-RestMethod "$B/api/usage?days=7" -WebSession $W
+          if (-not $us.per_device) { throw 'usage should be per-device on demo' }
+          'usage route OK (per-device)'
+
+          # 7.3: daily report
+          $rp = Invoke-RestMethod "$B/api/report/daily" -WebSession $W
+          if (-not $rp.report.date -or $rp.report.lines.Count -lt 3) { throw 'daily report malformed' }
+          "daily report OK: $($rp.report.lines.Count) lines"
+
+          # 7.3: telegram settings (no token = off)
+          $tg = Invoke-RestMethod "$B/api/telegram" -WebSession $W
+          if ($tg.on) { throw 'telegram should be off by default' }
+          J '/api/telegram' @{ chat = '1'; on = $false } | Out-Null
+          'telegram settings OK'
+
+          # 7.3: smart repair toggle
+          $ft = J '/api/features' @{ smart_repair = $true }
+          if (-not $ft.smart_repair) { throw 'smart_repair not saved' }
+          J '/api/features' @{ smart_repair = $false } | Out-Null
+          'smart repair toggle OK'
+
+          # 7.3: update check (repo may be private -> error allowed, version must read)
+          $up = Invoke-RestMethod "$B/api/update" -WebSession $W
+          if ($up.current -ne '7.3.0') { throw "unexpected version $($up.current)" }
+          "update route OK (current $($up.current); latest: $($up.latest))"
+
+          # 7.3: per-device speed limit set/clear (set_limit)
+          J '/api/devices/limit' @{ ip = '192.168.8.112'; mac = 'B2:9F:1A:33:44:02'; down = 10; up = 2 } | Out-Null
+          J '/api/devices/limit' @{ ip = '192.168.8.112'; mac = 'B2:9F:1A:33:44:02'; down = 0; up = 0 } | Out-Null
+          'speed limit set/clear OK'
+
           # net-cafe API is gone
           try { Invoke-RestMethod "$B/api/hotspot" -WebSession $W | Out-Null; throw 'hotspot route still exists' }
           catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw } else { '/api/hotspot returns 404 (net-cafe removed)' } }

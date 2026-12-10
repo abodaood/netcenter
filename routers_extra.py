@@ -263,6 +263,27 @@ class MikroTikRouter:
             return True
         return self._run(f)
 
+    def usage_snapshot(self):
+        """عدادات بايت تراكمية لكل IP من محاسبة RouterOS (تُفعّل تلقائياً)."""
+        def f(a):
+            try:
+                self._p(a, "ip", "accounting").set(enabled="yes")
+            except Exception:
+                pass
+            out = {}
+            try:
+                for s in self._p(a, "ip", "accounting", "snapshot"):
+                    b = int(s.get("bytes", 0) or 0)
+                    for side in ("src-address", "dst-address"):
+                        ip = str(s.get(side, "")).split(":")[0]
+                        if ip.startswith(("10.", "192.168.", "172.")):
+                            out[ip] = out.get(ip, 0) + b
+                            break
+            except Exception:
+                pass
+            return out
+        return self._run(f)
+
     def url_list(self):
         def f(a):
             return sorted({r.get("name") for r in self._p(a, "ip", "dns", "static") if str(r.get("comment", "")) == NC + ":url" and r.get("name")})

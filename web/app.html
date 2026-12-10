@@ -654,7 +654,7 @@ V.devices={
   <div id="dvIp" class="${ST.dvt==='ip'?'':'hide'}"><p class="muted">جارٍ القراءة…</p></div><div id="dvList" class="${ST.dvt==='ip'?'hide':''}">
   <div class="search">${ic('search',20)}<input id="dq" placeholder="ابحث بالاسم أو IP أو MAC" value="${esc(ST.q)}" autocomplete="off"></div>
   <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dScanAll" style="flex:1">${ic('pulse',18)} فحص اتصال الكل</button><button class="btn soft" id="dLan" style="flex:1">${ic('search',18)} مسح الشبكة</button></div>
-  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dHealth" style="flex:1">${ic('bolt',18)} تشخيص الأعطال</button><button class="btn soft" id="dRepairAll" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button></div>
+  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dHealth" style="flex:1">${ic('bolt',18)} تشخيص الأعطال</button><button class="btn soft" id="dRepairAll" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button><button class="btn soft" id="dExam" style="flex:1">${ic('lock',18)} وضع الاختبارات</button></div>
   <div class="seg" id="dfil" style="margin-bottom:12px">${[['all','الكل'],['on','متصل'],['blocked','محظور'],['new','جديد'],['scanned','من المسح'],['wifi24','2.4 غيغاهرتز']].map(([k,l])=>`<button data-f="${k}" class="${ST.filter===k?'on':''}">${l}</button>`).join('')}</div>
   <div class="card" style="padding:6px"><div class="dlist" id="dl"></div></div>
   <div id="dCapNote"></div></div>`,
@@ -670,6 +670,8 @@ V.devices={
   $('#dHealth').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='يفحص الشبكة…';try{await api('/api/health/check',{body:{}});alertsSheet()}catch(x){toast(x.message)}b.disabled=false;b.innerHTML=ic('bolt',18)+' تشخيص الأعطال'};
   $('#dRepairAll').onclick=async()=>{if(!(await confirmSheet('إصلاح الشبكة كلها؟','يُصلح الخادم، ويرسل الإصلاح لكل جهاز عليه العميل، ويعيد حجز عناوين IP، ويفصل كل جهاز 5 ثوانٍ ويعيد وصله. الأجهزة المحظورة (يدوي أو بجدول) لا تُمس.','إصلاح الكل')))return;
     try{const r=await api('/api/repair',{body:{all:true}});jobFollow(r.job,'إصلاح الشبكة — كل الأجهزة')}catch(e){toast(e.message,4000)}};
+  $('#dExam').onclick=examSheet;
+  api('/api/exam').then(x=>{if(x.on){const b=$('#dExam');b.classList.remove('soft');b.classList.add('acc');b.innerHTML=ic('lock',18)+` وضع الاختبارات يعمل (${x.blocked})`}}).catch(()=>{});
  },
  update(){
   const el=$('#dl');if(!el)return;const q=ST.q.trim().toLowerCase();
@@ -704,7 +706,8 @@ function devSheet(mac){
    <div class="${caps().limits?'':'hide'}"><h3 style="font-size:16px;margin:20px 0 6px">حد السرعة لهذا الجهاز</h3>
    <p class="muted" style="margin:0 0 8px">بالميجابت — اتركه فارغاً أو 0 لإلغاء الحد.${d.limit?` الحالي: تنزيل <b class="num">${d.limit.down||'∞'}</b> / رفع <b class="num">${d.limit.up||'∞'}</b>`:''}</p>
    <div class="row" style="padding:0;gap:8px"><input id="sLd" class="num" inputmode="decimal" placeholder="تنزيل" value="${d.limit&&d.limit.down||''}"><input id="sLu" class="num" inputmode="decimal" placeholder="رفع" value="${d.limit&&d.limit.up||''}">
-     <button class="btn acc" id="sLim">تطبيق</button></div></div>
+     <button class="btn acc" id="sLim">تطبيق</button></div>
+   <div class="btns" style="margin-top:8px;gap:6px">${[1,5,10,50].map(v=>`<button class="btn sm ghost prLim" data-v="${v}">${v}</button>`).join('')}<button class="btn sm ghost prLim" data-v="0">بلا حد</button></div></div>
    <div class="btns ${caps().block===false?'hide':''}" style="margin-top:22px">${d.blocked?`<button class="btn acc wide" id="sBlk">فك الحظر وإرجاع الاتصال</button>`:`<button class="btn red wide" id="sBlk">${ic('lock',18)} حظر من الشبكة</button>`}</div>`,
   b=>{
    const showChk=r=>{const P={445:'مشاركة ملفات',3389:'سطح مكتب بعيد',9100:'طابعة',631:'طابعة IPP',80:'ويب',1433:'SQL'};
@@ -712,6 +715,7 @@ function devSheet(mac){
        <span>${Object.entries(r.ports||{}).filter(([k,v])=>v).map(([k])=>P[k]||k).join(' · ')||'لا خدمات مفتوحة'}</span></div></div>`};
    if(ST.chk&&ST.chk[d.ip])showChk(ST.chk[d.ip]);
    const lb=b.querySelector('#sLim');if(lb)lb.onclick=async()=>{try{await api('/api/devices/limit',{body:{mac:d.mac,ip:d.ip,name:devName(d),down:b.querySelector('#sLd').value,up:b.querySelector('#sLu').value}});toast('تم تطبيق حد السرعة');ST._dt=0}catch(e){toast(e.message)}};
+   b.querySelectorAll('.prLim').forEach(p=>p.onclick=()=>{const v=+p.dataset.v;b.querySelector('#sLd').value=v||'';b.querySelector('#sLu').value=v?Math.max(1,Math.round(v/5)):'';});
    const wb=b.querySelector('#sWol');if(wb)wb.onclick=async()=>{try{await api('/api/wol',{body:{mac:d.mac}});toast('أُرسل أمر التشغيل — يعمل إذا كانت خاصية Wake-on-LAN مفعّلة في الجهاز',5000)}catch(e){toast(e.message)}};
    b.querySelector('#sChk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk=ST.chk||{};ST.chk[d.ip]=r;showChk(r)}catch(err){toast(err.message)}btn.disabled=false};
    b.querySelector('#sRep').onclick=async()=>{try{const r=await api('/api/repair',{body:{mac:d.mac}});jobFollow(r.job,'إصلاح الشبكة — '+devName(d))}catch(e){toast(e.message,4000)}};
@@ -722,6 +726,23 @@ function devSheet(mac){
      if(!d.blocked&&!(await confirmSheet('حظر «'+devName(d)+'»؟','سينقطع اتصاله بالشبكة فوراً، ولن يستطيع الاتصال حتى تفك الحظر.','حظر')))return;
      try{await api('/api/devices/block',{body:{mac,name:devName(d),block:!d.blocked}});toast(d.blocked?'تم فك الحظر':'تم حظر الجهاز');closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
   });
+}
+
+async function examSheet(){
+  let x;try{x=await api('/api/exam')}catch(e){toast(e.message);return}
+  if(x.on){
+    if(!(await confirmSheet('إيقاف وضع الاختبارات؟','يرجع الاتصال لكل الأجهزة التي حظرها الوضع. الحظر اليدوي والمجدول يبقى كما هو.','إيقاف الوضع')))return;
+    try{await api('/api/exam',{body:{on:false}});toast('أُوقف وضع الاختبارات — رجعت الأجهزة');refresh(true)}catch(e){toast(e.message,4000)}return}
+  const devs=(ST.devices||[]).filter(d=>d.mac&&d.mac!=='SELF');
+  const exm=new Set((x.exempt||[]).map(e=>e.mac));
+  openSheet(`<h2 style="font-size:20px;margin-bottom:6px">${ic('lock',20)} وضع الاختبارات</h2>
+   <p class="muted">يحظر الإنترنت فوراً عن كل الأجهزة ما عدا المستثناة أدناه (مثل جهازك وجهاز المعلم)، ويستمر حتى توقفه. لا يمس الحظر اليدوي أو جداول الاستخدام.</p>
+   <div style="max-height:320px;overflow:auto;margin:10px 0">${devs.map(d=>`<label class="row" style="padding:8px 4px"><span class="k">${ic(d.kind||'pc',16)} ${esc(devName(d))}</span><input type="checkbox" class="sw xex" data-m="${esc(d.mac)}" ${exm.has(d.mac)?'checked':''}></label>`).join('')||'<p class="muted">لا أجهزة معروفة بعد.</p>'}</div>
+   <button class="btn red wide" id="xGo">${ic('lock',18)} تفعيل — حظر كل ما عداه</button>`,
+  b=>{b.querySelector('#xGo').onclick=async()=>{
+    if(!(await confirmSheet('تفعيل وضع الاختبارات؟','ينقطع الإنترنت فوراً عن كل جهاز غير مستثنى حتى توقف الوضع.','تفعيل')))return;
+    const list=[...b.querySelectorAll('.xex')].filter(c=>c.checked).map(c=>c.dataset.m);
+    try{const r=await api('/api/exam',{body:{on:true,exempt:list}});closeSheet();toast(`وضع الاختبارات يعمل — حُظر ${r.blocked} جهاز`,4500);refresh(true)}catch(e){toast(e.message,4000)}}});
 }
 
 async function ipPlanSheet(){
@@ -747,6 +768,28 @@ async function ipPlanSheet(){
 function showISub(){const k=ST.isub||'signal';$('#isig').classList.toggle('hide',k!=='signal');const el=$('#iother');if(k==='signal'){el.innerHTML='';return}el.innerHTML='<p class="muted">جارٍ القراءة…</p>';ISUB[k](el).catch(e=>{if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`})}
 const msC=ms=>ms==null?'var(--red)':ms<60?'var(--acc)':ms<150?'var(--amb)':'var(--red)';
 const ISUB={
+ async usage(el){
+  const fmt=b=>b>=1e9?(b/1e9).toFixed(1)+' جيجا':(b/1e6).toFixed(0)+' ميجا';
+  const U=await api('/api/usage?days=7');
+  const days=U.days||[];const today=days.length?days[days.length-1]:{devices:{},total:0,date:''};
+  const devs=Object.entries(today.devices||{}).sort((a,b)=>b[1]-a[1]);const max=devs.length?devs[0][1]:1;
+  const nm=m=>esc((U.names||{})[m]||m);
+  const bar=(v,mx,c)=>`<div style="background:var(--bg2);border-radius:6px;height:8px"><div style="background:${c};height:8px;border-radius:6px;width:${Math.max(2,Math.round(v/mx*100))}%"></div></div>`;
+  el.innerHTML=`<div class="card"><h2>${ic('db',18)} استهلاك اليوم <span class="r muted num">${esc(today.date||'')}</span></h2>
+   ${devs.length?devs.map(([m,b])=>`<div style="margin:10px 0"><div class="row" style="padding:0"><span class="k" style="font-size:14px">${nm(m)}</span><b class="num" style="font-size:13px">${fmt(b)}</b></div>${bar(b,max,'var(--acc)')}</div>`).join('')
+    :(U.per_device===false?'<div class="alertc a">هذا الراوتر لا يوفّر استهلاكاً لكل جهاز — يظهر الإجمالي فقط. التفصيل لكل جهاز متاح مع راوترات MikroTik.</div>':'<p class="muted">لا بيانات بعد — يُجمَّع الاستهلاك كل دقيقة ويُحفظ 31 يوماً.</p>')}
+   <p class="muted" style="margin:10px 0 0">إجمالي اليوم: <b class="num">${fmt(today.total||0)}</b></p></div>
+  <div class="card"><h2>${ic('list',18)} آخر 7 أيام</h2>
+   ${days.length?days.map(d=>`<div style="margin:10px 0"><div class="row" style="padding:0"><span class="k num" style="font-size:13px">${esc(d.date)}</span><b class="num" style="font-size:13px">${fmt(d.total||0)}</b></div>${bar(d.total||0,Math.max(...days.map(x=>x.total||0),1),'var(--amb)')}</div>`).join(''):'<p class="muted">لا بيانات بعد.</p>'}</div>
+  <div class="card"><h2>${ic('files',18)} التقرير اليومي <span class="r"><button class="btn sm ghost" id="uRep">عرض تقرير اليوم</button></span></h2>
+   <div id="uRepBody"><p class="muted">ملخص تلقائي يُنشأ 11:55 مساءً ويُحفظ 30 يوماً، ويصلك على تيليجرام إن فعّلت الإشعارات من الإعدادات.</p></div><div id="uHist"></div></div>`;
+  el.querySelector('#uRep').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
+   try{const r=await api('/api/report/daily');
+    el.querySelector('#uRepBody').innerHTML=`<div class="alertc g" style="margin-top:8px">${r.report.lines.map(l=>`<div style="flex-basis:100%">${esc(l)}</div>`).join('')}</div>`;
+    const hs=await api('/api/report/history');
+    el.querySelector('#uHist').innerHTML=(hs.reports||[]).slice(0,7).map(x=>`<div class="ev"><time class="num">${esc(x.date)}</time><span>تنبيهات ${x.stats.alerts} · إصلاحات ${x.stats.repairs}</span></div>`).join('');
+   }catch(x){toast(x.message)}b.disabled=false};
+ },
  async vpn(el){
   const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
   const on=!!st.target;const tgt={pc:'هذا الكمبيوتر',router:'الراوتر (كل الشبكة)'}[st.target]||'';
@@ -1168,7 +1211,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
+const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['usage','الاستهلاك والتقارير'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">
@@ -1301,6 +1344,18 @@ V.more={
    <div class="row ${caps().signal===false?'hide':''}"><span class="k">نبّهني إذا فقد الراوتر شبكة 5G</span><input type="checkbox" class="sw" id="a5" aria-label="تنبيه فقد 5G"></div>
    <p class="muted" style="margin:4px 0 10px">كل فحص يستهلك نحو 10 ميجابايت. التنبيه يظهر هنا وعلى الجرس في الأعلى، وانقطاع الإنترنت يُنبَّه عنه دائماً.</p>
    <button class="btn acc wide" id="aSave">حفظ إعدادات التنبيه</button></div>
+  <div class="card"><h2>${ic('bolt',20)} إشعارات تيليجرام</h2>
+   <p class="muted" style="margin:0 0 10px">توصلك التنبيهات والتقرير اليومي على تيليجرام. أنشئ بوتاً مجانياً من <b dir="ltr">@BotFather</b> وأرسل له رسالة، وخذ معرّف محادثتك من <b dir="ltr">@userinfobot</b>.</p>
+   <label class="f" for="tgTok">رمز البوت</label><input id="tgTok" dir="ltr" autocomplete="off">
+   <label class="f" for="tgChat">معرّف المحادثة</label><input id="tgChat" dir="ltr" class="num" inputmode="numeric">
+   <div class="row"><span class="k">تفعيل الإشعارات</span><input type="checkbox" class="sw" id="tgOn" aria-label="تفعيل"></div>
+   <div class="btns"><button class="btn acc" id="tgSave" style="flex:1">حفظ</button><button class="btn soft" id="tgTest" style="flex:1">رسالة اختبار</button></div></div>
+  <div class="card"><h2>${ic('gear',20)} الطابور الذكي للإصلاح</h2>
+   <div class="row"><span class="k">إعادة تشغيل الراوتر تلقائياً عند تعذّر الإصلاح</span><input type="checkbox" class="sw" id="smRep" aria-label="الطابور الذكي"></div>
+   <p class="muted" style="margin:4px 0 0">عند فشل إصلاح جهاز يعيد البرنامج المحاولة بعد دقيقة، ثم يعيد تشغيل الراوتر كحل أخير (ينقطع الإنترنت دقيقتين).</p></div>
+  <div class="card"><h2>${ic('files',20)} تحديث البرنامج</h2>
+   <div id="upBody"><p class="muted">يفحص تلقائياً كل 6 ساعات.</p></div>
+   <div class="btns"><button class="btn soft" id="upChk" style="flex:1">تحقق الآن</button><button class="btn acc hide" id="upGo" style="flex:1">تثبيت التحديث</button></div></div>
   <div class="card"><h2>${ic('files',20)} حفظ إعدادات الشبكة</h2>
    <p class="muted" style="margin:0 0 10px">ملف واحد يحفظ: الراوترات المحفوظة، الترددات المقفلة، أسماء الأجهزة، عناوين IP الثابتة، الأجهزة المحظورة، والتنبيهات. استعده لاحقاً أو على كمبيوتر آخر.</p>
    <a class="btn soft wide" href="/api/backup" id="bkDl">تنزيل نسخة احتياطية</a>
@@ -1332,6 +1387,19 @@ V.more={
     const fd=new FormData();fd.append('file',f);fd.append('apply',$('#bkApply').checked?'1':'0');
     try{const r=await fetch('/api/restore',{method:'POST',body:fd,credentials:'same-origin'});const j=await r.json();if(!r.ok)throw new Error(j.message||'تعذّرت الاستعادة');
       toast('تمت الاستعادة'+(j.applied&&j.applied.length?' وطُبّق: '+j.applied.slice(0,3).join('، '):''),4500);refresh(true)}catch(e){toast(e.message,4500)}};
+  try{const T=await api('/api/telegram');if(T.has_token)$('#tgTok').placeholder='محفوظ — اتركه فارغاً لإبقائه';$('#tgChat').value=T.chat||'';$('#tgOn').checked=!!T.on}catch(e){}
+  $('#tgSave').onclick=async()=>{try{const bd={chat:$('#tgChat').value.trim(),on:$('#tgOn').checked};const t=$('#tgTok').value.trim();if(t)bd.token=t;await api('/api/telegram',{body:bd});$('#tgTok').value='';toast('تم الحفظ')}catch(e){toast(e.message)}};
+  $('#tgTest').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await api('/api/telegram/test',{body:{}});toast('أُرسلت — تحقق من تيليجرام')}catch(x){toast(x.message,4500)}b.disabled=false};
+  try{const F=await api('/api/features');$('#smRep').checked=!!F.smart_repair}catch(e){}
+  $('#smRep').onchange=async e=>{try{await api('/api/features',{body:{smart_repair:e.target.checked}});toast(e.target.checked?'الطابور الذكي مفعّل':'الطابور الذكي متوقف')}catch(x){e.target.checked=!e.target.checked;toast(x.message)}};
+  const upShow=u=>{const ub=$('#upBody');if(!ub)return;
+    ub.innerHTML=u.error?`<div class="alertc a" style="font-size:13px">تعذّر الفحص — ${u.error.includes('404')?'المستودع خاص حالياً، والتحديث التلقائي يتطلب مستودعاً عاماً':esc(u.error)}</div>`
+     :(u.available?`<div class="alertc g"><b>يتوفر الإصدار ${esc(u.latest)}</b> (الحالي ${esc(u.current)})</div>`:`<p class="muted">أنت على أحدث إصدار (${esc(u.current)}).</p>`);
+    const g=$('#upGo');g.classList.toggle('hide',!(u.available&&u.frozen));if(u.latest)g.textContent='تثبيت '+u.latest};
+  api('/api/update').then(upShow).catch(()=>{});
+  $('#upChk').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{upShow(await api('/api/update/check',{body:{}}))}catch(x){toast(x.message)}b.disabled=false};
+  $('#upGo').onclick=async()=>{if(!(await confirmSheet('تثبيت التحديث؟','ينزّل الإصدار الجديد ويثبّته صامتاً. يتوقف البرنامج لحظة التثبيت — شغّله بعدها من اختصار سطح المكتب.','تثبيت')))return;
+    try{const r=await api('/api/update/apply',{body:{}});toast(r.message||'يجري التحديث…',6000)}catch(e){toast(e.message,4500)}};
   $('#mPinSave').onclick=async()=>{try{await api('/api/settings',{body:{new_pin:$('#mPin').value}});$('#mPin').value='';toast('تم تغيير الرمز')}catch(e){toast(e.message)}};
   $('#mOut').onclick=async()=>{await api('/api/logout',{body:{}});showLock()};
   $('#mReboot').onclick=async()=>{if(!(await confirmSheet('إعادة تشغيل الراوتر؟','ينقطع الإنترنت عن كل الأجهزة دقيقتين تقريباً.','إعادة التشغيل')))return;try{await api('/api/router/reboot',{body:{}});toast('يعيد التشغيل… انتظر دقيقتين',5000)}catch(e){toast(e.message)}};

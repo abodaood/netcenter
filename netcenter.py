@@ -17,6 +17,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -46,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.2.0"
+VERSION = "7.3.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -196,6 +197,7 @@ class State:
     new_router = None
     last_enforce = 0
     alerts: dict = {}
+    update: dict = {}
     alert_log: list = load_json(DATA / "alerts.json", [])
     cond_since: dict = {}
     seen5g = 0
@@ -321,6 +323,8 @@ def raise_alert(key, level, msg, **extra):
     del S.alert_log[200:]
     save_json(DATA / "alerts.json", S.alert_log)
     log("تنبيه: " + msg)
+    if level in ("r", "a", "g"):
+        threading.Thread(target=tg_send, args=("مركز الشبكة — تنبيه جديد:\n" + msg,), daemon=True).start()
 
 
 def clear_alert(key):
@@ -330,12 +334,194 @@ def clear_alert(key):
         save_json(DATA / "alerts.json", S.alert_log)
 
 
+# ============================================================ 7.3: إشعارات تيليجرام
+def _obf(s: str) -> str:
+    key = hashlib.sha256(CFG["secret"].encode()).digest()
+    return base64.b64encode(bytes(b ^ key[i % len(key)] for i, b in enumerate(s.encode()))).decode()
+
+
+def _deobf(s: str) -> str:
+    try:
+        key = hashlib.sha256(CFG["secret"].encode()).digest()
+        data = base64.b64decode(s)
+        return bytes(b ^ key[i % len(key)] for i, b in enumerate(data)).decode()
+    except Exception:
+        return ""
+
+
+def tg_cfg() -> dict:
+    return CFG.get("telegram") or {}
+
+
+def tg_send(text: str):
+    tg = tg_cfg()
+    token = _deobf(tg.get("token_obf", ""))
+    if not (tg.get("on") and token and tg.get("chat")):
+        return False, "off"
+    try:
+        payload = json.dumps({"chat_id": tg["chat"], "text": text}).encode()
+        req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage",
+                                     data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return (r.status == 200), "HTTP " + str(r.status)
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+# ============================================================ 7.3: التقرير اليومي
+REPORTS_FILE = DATA / "reports.json"
+REPORTS = load_json(REPORTS_FILE, [])
+
+
+def build_daily_report(day_start: float | None = None) -> dict:
+    now = time.time()
+    if day_start is None:
+        lt = time.localtime(now)
+        day_start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    day_end = day_start + 86400
+    ev = [e for e in S.events if day_start <= e.get("t", 0) < day_end]
+    al = [a for a in S.alert_log if day_start <= a.get("t", 0) < day_end]
+    alerts_n = sum(1 for a in al if a.get("level") in ("r", "a"))
+    resolved = sum(1 for a in al if a.get("level") == "ok")
+    repairs = sum(1 for e in ev if "إصلاح" in e.get("m", ""))
+    blocks = sum(1 for e in ev if "حظر" in e.get("m", ""))
+    vpn_c = sum(1 for e in ev if "VPN" in e.get("m", "") and "اتصال" in e.get("m", ""))
+    online = len(S.devcache or [])
+    date_s = time.strftime("%Y-%m-%d", time.localtime(day_start))
+    lines = [
+        f"الأجهزة على الشبكة الآن: {online}",
+        f"تنبيهات اليوم: {alerts_n}" + (f" (زال منها {resolved})" if resolved else ""),
+        f"عمليات إصلاح الشبكة: {repairs}",
+        f"عمليات الحظر: {blocks}",
+    ]
+    used = sum((USAGE.get(date_s) or {}).values())
+    if used:
+        lines.append(f"استهلاك الإنترنت: {used / 1e9:.1f} جيجابايت" if used >= 1e9 else f"استهلاك الإنترنت: {used / 1e6:.0f} ميجابايت")
+    if vpn_c:
+        lines.append(f"اتصالات VPN: {vpn_c}")
+    if not alerts_n:
+        lines.append("يوم هادئ، لا أعطال مسجلة.")
+    return {"date": date_s, "generated": now, "lines": lines,
+            "stats": {"devices": online, "alerts": alerts_n, "resolved": resolved,
+                      "repairs": repairs, "blocks": blocks, "vpn": vpn_c}}
+
+
+def report_text(rep: dict) -> str:
+    return "مركز الشبكة — التقرير اليومي " + rep["date"] + "\n" + "\n".join("• " + l for l in rep["lines"])
+
+
+def dailypoller():
+    time.sleep(60)
+    last = ""
+    while True:
+        now = time.localtime()
+        today = time.strftime("%Y-%m-%d", now)
+        if now.tm_hour == 23 and now.tm_min >= 55 and last != today:
+            last = today
+            try:
+                rep = build_daily_report()
+                REPORTS.insert(0, rep)
+                del REPORTS[30:]
+                save_json(REPORTS_FILE, REPORTS)
+                log("أُنشئ التقرير اليومي")
+                tg_send(report_text(rep))
+            except Exception as e:
+                log("تعذر إنشاء التقرير اليومي: " + f"{type(e).__name__}")
+        time.sleep(30)
+
+
+# ============================================================ 7.3: سجل استهلاك الإنترنت
+USAGE_FILE = DATA / "usage.json"
+USAGE = load_json(USAGE_FILE, {})
+
+
+def _usage_add(key: str, nbytes: float):
+    if nbytes <= 0:
+        return
+    day = time.strftime("%Y-%m-%d")
+    d = USAGE.setdefault(day, {})
+    d[key] = d.get(key, 0) + nbytes
+    while len(USAGE) > 31:
+        USAGE.pop(sorted(USAGE)[0], None)
+
+
+def usagepoller():
+    """كل دقيقة: MikroTik/Demo = عدادات لكل جهاز، Huawei = معدل السرعة الكلي (لا تتوفر أرقام لكل جهاز فيه)."""
+    time.sleep(45)
+    prev = {}
+    save_t = 0
+    while True:
+        try:
+            if S.router is not None:
+                if hasattr(S.router, "usage_snapshot"):
+                    snap = S.router.usage_snapshot() or {}
+                    ip2mac = {d.get("ip"): d.get("mac") for d in (S.devcache or []) if d.get("ip") and d.get("mac")}
+                    for ip, cur in snap.items():
+                        last = prev.get(ip)
+                        prev[ip] = cur
+                        if last is None:
+                            continue
+                        delta = cur - last if cur >= last else cur
+                        mac = ip2mac.get(ip)
+                        if mac and delta > 0:
+                            _usage_add(mac, delta)
+                else:
+                    st = S.router.status() or {}
+                    mb = (float(st.get("dl") or 0) + float(st.get("ul") or 0)) / 8.0
+                    if mb > 0:
+                        _usage_add("_total", mb * 60 * 1e6)
+        except Exception:
+            pass
+        if time.time() - save_t > 300:
+            save_t = time.time()
+            save_json(USAGE_FILE, USAGE)
+        time.sleep(60)
+
+
+# ============================================================ 7.3: التحديث التلقائي
+def _ver_tuple(s: str):
+    m = re.findall(r"\d+", s or "")
+    m = (m + ["0", "0", "0"])[:3]
+    return tuple(int(x) for x in m)
+
+
+def check_update(force: bool = False) -> dict:
+    u = S.update
+    if not force and time.time() - u.get("checked", 0) < 6 * 3600:
+        return u
+    u["checked"] = time.time()
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/abodaood/netcenter/releases/tags/latest",
+                                     headers={"User-Agent": "NetCenter/" + VERSION, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode())
+        latest, asset = "", ""
+        for a in data.get("assets", []):
+            m = re.match(r"NetCenter-Setup-(\d+\.\d+\.\d+)\.exe$", a.get("name", ""))
+            if m:
+                latest, asset = m.group(1), a.get("browser_download_url", "")
+                break
+        u["latest"] = latest or None
+        u["asset"] = asset
+        u["page"] = data.get("html_url", "")
+        u["notes"] = (data.get("body") or "")[:2000]
+        u["error"] = ""
+        if latest and _ver_tuple(latest) > _ver_tuple(VERSION) and u.get("announced") != latest:
+            u["announced"] = latest
+            log(f"يتوفر إصدار جديد {latest} (الحالي {VERSION})")
+            tg_send(f"مركز الشبكة: يتوفر إصدار جديد {latest} — حدّث من صفحة الإعدادات")
+    except Exception as e:
+        u["error"] = f"{type(e).__name__}: {e}"
+    return u
+
+
 # ============================================================ device usage schedules (بديل نت كافيه)
 ROS_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]  # الفهرس = weekday() في بايثون
 SCHED = load_json(SCHED_FILE, {})
 SCHED.setdefault("schedules", [])          # [{id,name,macs,start,end,days(0=اثنين),enabled,except_until}]
 SCHED.setdefault("sched_blocked", {})      # أجهزة حظرها الجدول (منفصلة تماماً عن اليدوي — لا يفك الجدول حظراً يدوياً أبداً)
 SCHED.setdefault("manual_blocked", {})     # أجهزة حظرها المستخدم يدوياً
+SCHED.setdefault("exam", {"on": False, "exempt": [], "blocked": {}})  # 7.3: وضع الاختبارات — طبقة ثالثة مستقلة
 
 
 def sched_save():
@@ -422,10 +608,54 @@ def sched_apply():
             pass
 
 
+def exam_apply():
+    """7.3: وضع الاختبارات — حظر فوري لكل الأجهزة ما عدا المستثناة، دون المساس بالحظر اليدوي أو المجدول."""
+    ex = SCHED["exam"]
+    if S.router is None or not getattr(S.router, "caps", {}).get("block"):
+        return
+    manual = SCHED["manual_blocked"]
+    sched_b = sched_blocked_macs()
+    changed = False
+    if ex.get("on"):
+        want = {d.get("mac") for d in (S.devcache or []) if d.get("mac") and d.get("mac") != "SELF"}
+        want -= set(ex.get("exempt") or []) | set(manual) | sched_b
+        for mac in sorted(want - set(ex["blocked"])):
+            try:
+                S.router.set_block(mac, "وضع الاختبارات", True)
+                ex["blocked"][mac] = time.time()
+                changed = True
+            except RuntimeError as e:
+                if "full" in str(e):
+                    raise_alert("exam_full", "r", "قائمة حظر الراوتر ممتلئة — وضع الاختبارات لا يحظر المزيد (حد هواوي 16 جهازاً)")
+                    break
+            except Exception:
+                pass
+        for mac in sorted(set(ex["blocked"]) - want - sched_b):
+            if mac not in manual:
+                try:
+                    S.router.set_block(mac, "", False)
+                except Exception:
+                    pass
+            ex["blocked"].pop(mac, None)
+            changed = True
+    else:
+        for mac in sorted(set(ex["blocked"])):
+            if mac not in manual and mac not in sched_b:
+                try:
+                    S.router.set_block(mac, "", False)
+                except Exception:
+                    pass
+            ex["blocked"].pop(mac, None)
+            changed = True
+    if changed:
+        sched_save()
+
+
 def schedpoller():
     while True:
         try:
             sched_apply()
+            exam_apply()
         except Exception:
             pass
         time.sleep(30)
@@ -503,6 +733,8 @@ def poller():
             if time.time() - last_net > 30:
                 last_net = time.time()
                 network_watch()
+            if time.time() - S.update.get("checked", 0) > 6 * 3600:
+                threading.Thread(target=check_update, daemon=True).start()
             if S.router is None and CFG.get("router_url") and time.time() >= S.next_router_try:
                 init_router()
             if S.router is not None and not S.scan["running"]:
@@ -2545,6 +2777,160 @@ def api_limit():
     return jsonify(ok=True)
 
 
+@app.get("/api/usage")
+@admin_required
+def api_usage():
+    try:
+        days = max(1, min(31, int(request.args.get("days") or 7)))
+    except ValueError:
+        days = 7
+    keys = sorted(USAGE)[-days:]
+    names = _sched_names()
+    per_device = bool(S.router is not None and hasattr(S.router, "usage_snapshot"))
+    out = []
+    for k in keys:
+        day = USAGE[k]
+        out.append({"date": k, "total": sum(day.values()),
+                    "devices": {m: b for m, b in day.items() if m != "_total"}})
+    return jsonify(days=out, per_device=per_device,
+                   names={m: names.get(m, m) for k in keys for m in USAGE[k] if m != "_total"})
+
+
+# ============================================================ 7.3 APIs: وضع الاختبارات + الطابور الذكي
+@app.get("/api/exam")
+@admin_required
+def api_exam_get():
+    ex = SCHED["exam"]
+    names = _sched_names()
+    return jsonify(on=bool(ex.get("on")),
+                   exempt=[{"mac": m, "name": names.get(m, m)} for m in (ex.get("exempt") or [])],
+                   blocked=len(ex.get("blocked") or {}),
+                   supported=bool(S.router is not None and getattr(S.router, "caps", {}).get("block")))
+
+
+@app.post("/api/exam")
+@admin_required
+def api_exam_set():
+    j = request.json or {}
+    if S.router is None or not getattr(S.router, "caps", {}).get("block"):
+        return jsonify(error="unsupported", message="وضع الاختبارات يحتاج راوتراً يدعم الحظر"), 400
+    ex = SCHED["exam"]
+    if "exempt" in j:
+        ex["exempt"] = [R.norm_mac(m) or m for m in (j.get("exempt") or []) if m]
+    if "on" in j:
+        ex["on"] = bool(j["on"])
+        log("تفعيل وضع الاختبارات — حظر كل الأجهزة غير المستثناة" if ex["on"] else "إيقاف وضع الاختبارات — إعادة الأجهزة")
+        tg_send("مركز الشبكة: " + ("فُعّل وضع الاختبارات" if ex["on"] else "أُوقف وضع الاختبارات"))
+    sched_save()
+    exam_apply()
+    return api_exam_get()
+
+
+@app.post("/api/features")
+@admin_required
+def api_features_set():
+    j = request.json or {}
+    if "smart_repair" in j:
+        CFG["smart_repair"] = bool(j["smart_repair"])
+        save_json(CFG_FILE, CFG)
+        log("الطابور الذكي للإصلاح: " + ("مفعّل" if CFG["smart_repair"] else "متوقف"))
+    return jsonify(ok=True, smart_repair=bool(CFG.get("smart_repair")))
+
+
+@app.get("/api/features")
+@admin_required
+def api_features_get():
+    return jsonify(smart_repair=bool(CFG.get("smart_repair")))
+
+
+# ============================================================ 7.3 APIs: تيليجرام + التقرير + التحديث
+@app.get("/api/telegram")
+@admin_required
+def api_telegram_get():
+    tg = tg_cfg()
+    return jsonify(on=bool(tg.get("on")), chat=tg.get("chat", ""), has_token=bool(tg.get("token_obf")))
+
+
+@app.post("/api/telegram")
+@admin_required
+def api_telegram_set():
+    j = request.json or {}
+    tg = tg_cfg()
+    if j.get("token"):
+        tg["token_obf"] = _obf(str(j["token"]).strip())
+    if "chat" in j:
+        tg["chat"] = str(j["chat"]).strip()
+    if "on" in j:
+        tg["on"] = bool(j["on"])
+    CFG["telegram"] = tg
+    save_json(CFG_FILE, CFG)
+    log("تحديث إعدادات إشعارات تيليجرام (" + ("مفعّلة" if tg.get("on") else "متوقفة") + ")")
+    return jsonify(ok=True)
+
+
+@app.post("/api/telegram/test")
+@admin_required
+def api_telegram_test():
+    if not tg_cfg().get("token_obf") and not tg_cfg().get("on"):
+        return jsonify(error="cfg", message="احفظ رمز البوت ومعرّف المحادثة أولاً"), 400
+    ok, err = tg_send("مركز الشبكة: اختبار الإشعارات نجح")
+    if ok:
+        return jsonify(ok=True)
+    return jsonify(error="tg", message="فشل الإرسال — تحقق من الرمز والمعرّف (" + err + ")"), 400
+
+
+@app.get("/api/report/daily")
+@admin_required
+def api_report_daily():
+    return jsonify(report=build_daily_report())
+
+
+@app.get("/api/report/history")
+@admin_required
+def api_report_history():
+    return jsonify(reports=REPORTS)
+
+
+@app.get("/api/update")
+@admin_required
+def api_update_get():
+    u = check_update()
+    latest = u.get("latest")
+    return jsonify(current=VERSION, latest=latest,
+                   available=bool(latest and _ver_tuple(latest) > _ver_tuple(VERSION)),
+                   page=u.get("page", ""), asset=u.get("asset", ""), notes=u.get("notes", ""),
+                   error=u.get("error", ""), checked=u.get("checked", 0),
+                   frozen=bool(getattr(sys, "frozen", False)))
+
+
+@app.post("/api/update/check")
+@admin_required
+def api_update_check():
+    check_update(force=True)
+    return api_update_get()
+
+
+@app.post("/api/update/apply")
+@admin_required
+def api_update_apply():
+    if not getattr(sys, "frozen", False):
+        return jsonify(error="mode", message="التحديث التلقائي متاح في النسخة المثبّتة فقط — للنسخة المحمولة نزّل الإصدار الجديد واستبدل الملفات"), 400
+    u = check_update(force=True)
+    if not (u.get("asset") and u.get("latest") and _ver_tuple(u["latest"]) > _ver_tuple(VERSION)):
+        return jsonify(error="none", message="لا يوجد إصدار أحدث حالياً"), 400
+    try:
+        tmp = Path(tempfile.gettempdir()) / ("NetCenter-Setup-" + u["latest"] + ".exe")
+        req = urllib.request.Request(u["asset"], headers={"User-Agent": "NetCenter/" + VERSION})
+        with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        subprocess.Popen([str(tmp), "/VERYSILENT", "/NORESTART", "/SP-", "/SUPPRESSMSGBOXES"])
+        log(f"بدأ تثبيت التحديث {u['latest']}")
+        threading.Thread(target=lambda: (time.sleep(3), os._exit(0)), daemon=True).start()
+        return jsonify(ok=True, message=f"جارٍ تثبيت الإصدار {u['latest']} — شغّل البرنامج من اختصار سطح المكتب بعد دقيقة")
+    except Exception as e:
+        return jsonify(error="dl", message="تعذر التحديث: " + f"{type(e).__name__}: {e}"), 400
+
+
 # ============================================================ جدولة استخدام الأجهزة
 def _sched_names():
     return {d.get("mac"): d.get("name") for d in (S.devcache or []) if d.get("mac")}
@@ -2636,7 +3022,7 @@ def api_schedule_do():
 
 
 # ============================================================ إصلاح الشبكة
-def _repair_job(say, mac=None, netonly=False, allnet=False):
+def _repair_job(say, mac=None, netonly=False, allnet=False, _depth=0):
     ok = True
     if allnet:
         say("إصلاح شبكة الخادم نفسه…")
@@ -2684,6 +3070,23 @@ def _repair_job(say, mac=None, netonly=False, allnet=False):
                     say("تعذّر الفصل وإعادة الوصل: " + str(ex)[:120])
                     ok = False
     say("اكتمل الإصلاح" if ok else "اكتمل الإصلاح مع ملاحظات — راجع الأسطر أعلاه")
+    if not ok and _depth == 0 and not allnet:
+        say("الطابور الذكي: إعادة المحاولة من جهة الراوتر بعد دقيقة…")
+        time.sleep(60)
+        ok = _repair_job(say, mac=mac, netonly=netonly, allnet=False, _depth=1)
+    if not ok and _depth == 1 and CFG.get("smart_repair") and S.router is not None and getattr(S.router, "caps", {}).get("reboot"):
+        say("الطابور الذكي: الخطوات المعتادة لم تُجدِ — إعادة تشغيل الراوتر (مفعّلة من الإعدادات)…")
+        try:
+            S.router.reboot()
+            log("الطابور الذكي: أُعيد تشغيل الراوتر بعد تعذّر الإصلاح")
+            tg_send("مركز الشبكة: تعذّر إصلاح جهاز تلقائياً، فأُعيد تشغيل الراوتر (الطابور الذكي)")
+            S.router = None
+            S.next_router_try = time.time() + 45
+            say("أُعيد تشغيل الراوتر — سيعود الاتصال خلال دقيقة تقريباً")
+        except Exception as e:
+            say("تعذّرت إعادة تشغيل الراوتر: " + str(e)[:120])
+    elif not ok and _depth == 1:
+        say("الطابور الذكي: استنفدت الخطوات التلقائية — راجع الجهاز يدوياً أو فعّل إعادة تشغيل الراوتر من الإعدادات")
     return ok
 
 
@@ -3007,6 +3410,8 @@ def main():
     threading.Thread(target=devpoller, daemon=True).start()
     threading.Thread(target=schedpoller, daemon=True).start()
     threading.Thread(target=healthpoller, daemon=True).start()
+    threading.Thread(target=dailypoller, daemon=True).start()
+    threading.Thread(target=usagepoller, daemon=True).start()
 
     def remote_autostart():
         time.sleep(4)

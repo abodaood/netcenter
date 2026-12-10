@@ -714,6 +714,15 @@ class DemoRouter:
         else:
             self.limits.pop(mac, None)
 
+    def usage_snapshot(self):
+        """عدادات بايت تراكمية لكل جهاز (محاكاة للعرض والاختبار)."""
+        import random as _r
+        if not hasattr(self, "_usage"):
+            self._usage = {}
+        for mac, name, ip, iface, band in self.devs:
+            self._usage[ip] = self._usage.get(ip, 0) + _r.randint(0, 5 * 1024 * 1024)
+        return dict(self._usage)
+
     def set_schedule(self, macs, start, end, days, sid):
         self.schedules[sid] = {"macs": list(macs), "start": start, "end": end, "days": list(days)}
 
