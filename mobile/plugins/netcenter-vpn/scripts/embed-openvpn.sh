@@ -13,7 +13,7 @@ git clone --depth 1 --branch v0.7.51 --recurse-submodules --shallow-submodules \
   https://github.com/schwabe/ics-openvpn.git "$ICS"
 
 echo '== تحويل موديول main من تطبيق إلى مكتبة =='
-python3 - <<'PYEOF'
+python3 - <<'PATCHEOF'
 import re, pathlib
 p = pathlib.Path('android/ics-openvpn/main/build.gradle.kts')
 s = p.read_text(encoding='utf-8')
@@ -24,41 +24,39 @@ def drop(pattern, flags=re.S):
     assert s2 != s, 'لم يُعثر على: ' + pattern[:60]
     s = s2
 
+# مكتبة بدل تطبيق
+s = s.replace('ApplicationVariant', 'LibraryVariant')
 s = s.replace('alias(libs.plugins.android.application)', 'id("com.android.library")')
 s = s.replace('alias(libs.plugins.kotlin.android)', 'id("org.jetbrains.kotlin.android")')
-drop(r'\n\s*id\("checkstyle"\)')
-drop(r'fun obtainTestBuildType\(\).*?\n}\n')
-drop(r'\n\s*versionCode = \d+')
-drop(r'\n\s*versionName = "[^"]*"')
-drop(r'\n\s*signingConfigs \{.*?\n    \}\n')
-drop(r'\n\s*testBuildType = obtainTestBuildType\(\)')
-drop(r'\n\s*splits \{.*?\n    \}\n')
-drop(r'\n\s*bundle \{.*?\n    \}\n')
-# buildTypes: بلا توقيع (مكتبة)
-drop(r'\n\s*buildTypes \{.*?\n    \}\n')
-s += '''
-buildTypes {
-    getByName("release") { optimization { enable = false } }
-    getByName("debug") { optimization { enable = false } }
-}
-'''
-# الاعتماديات: فقط ما يحتاجه البديل skeleton (بلا مستودع الإصدارات libs)
+drop(r'\n    id\("checkstyle"\)')
+drop(r'\n    buildToolsVersion = "[^"]*"')
+drop(r'\n        versionCode = \d+')
+drop(r'\n        versionName = "[^"]*"')
+drop(r'\n            versionNameSuffix = "[^"]*"')
+drop(r'\n    signingConfigs \{.*?\n    \}\n')
+drop(r'\n    buildTypes \{.*?\n    \}\n')
+drop(r'\n    splits \{.*?\n    \}\n')
+drop(r'\n    bundle \{.*?\n    \}\n')
+# نكهتا skeleton وovpn2 فقط: حذف نكهة الواجهة ui ونكهة openvpn3
+drop(r'\n        create\("ui"\) \{\n        \}\n')
+drop(r'\n        create\("ui"\) \{\n            dimension = "implementation"\n        \}\n')
+drop(r'\n        create\("ovpn23"\)\n        \{\n.*?\n        \}\n')
 drop(r'\ndependencies \{.*?\n\}\n')
-s += '''
+s += """
 dependencies {
     implementation("androidx.annotation:annotation:1.7.0")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.0")
 }
-'''
-drop(r'\nfun DependencyHandler\.uiImplementation.*?\n\}\n')
+"""
+drop(r'\nfun DependencyHandler\.uiImplementation\(dependencyNotation: Any\): Dependency\? =\n    add\("uiImplementation", dependencyNotation\)\n')
 assert 'libs.' not in s, 'بقيت إشارات إلى مستودع الإصدارات'
 p.write_text(s, encoding='utf-8')
 print('تم تحويل الموديول إلى مكتبة')
-PYEOF
+PATCHEOF
 
 echo '== ربط المحرك بمشروع أندرويد =='
-python3 - <<'PYEOF'
+python3 - <<'WIREEOF'
 import pathlib, re
 # 1) settings.gradle: إدراج الموديول
 sg = pathlib.Path('android/settings.gradle')
@@ -103,6 +101,6 @@ t = vg.read_text(encoding='utf-8')
 t = re.sub(r'minSdkVersion = \d+', 'minSdkVersion = 24', t)
 vg.write_text(t, encoding='utf-8')
 print('تم الربط')
-PYEOF
+WIREEOF
 
 echo '== تم دمج محرك OpenVPN =='

@@ -97,6 +97,7 @@ jobs:
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
           sed -i 's/versionCode 1/versionCode 720/; s/versionName "1.0"/versionName "7.2.0"/' android/app/build.gradle
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
         id: vpnengine
