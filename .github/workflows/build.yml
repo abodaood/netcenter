@@ -39,20 +39,38 @@ jobs:
           $ok = $false; for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:8090/api/state; if ($r.app -eq 'netcenter') { $ok = $true; break } } catch {} }
           Stop-Process $p -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw 'server did not start' } else { "server ok: $($r.version)" }
+      - name: Download latest OpenVPN MSI (bundled in the installer)
+        shell: pwsh
+        run: |
+          $page = Invoke-WebRequest https://openvpn.net/community-downloads/ -UseBasicParsing -TimeoutSec 60
+          $m = [regex]::Match($page.Content, 'https://swupdate\.openvpn\.org/community/releases/OpenVPN-[^"'' ]+-amd64\.msi')
+          if (-not $m.Success) { throw 'could not find the latest OpenVPN MSI link on the downloads page' }
+          "latest MSI: $($m.Value)"
+          Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
+
+      - name: Python edition zip (NetCenter-Python-7.2.0.zip)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory staging | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.2.0.zip
+          Remove-Item staging -Recurse -Force
+
       - name: Installer (Inno Setup)
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.1.1'
+          $env:NC_VERSION = '7.2.0'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.1.1.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.2.0.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
           path: |
             dist/NetCenter-Setup-*.exe
             dist/NetCenter-Portable-*.zip
+            dist/NetCenter-Python-*.zip
 
   android:
     runs-on: ubuntu-latest
@@ -63,15 +81,26 @@ jobs:
         with: { node-version: '20' }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
-      - name: Install Capacitor
-        run: npm install --no-audit --no-fund
+      - name: Install Capacitor + local VPN plugin
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund ./plugins/netcenter-vpn
+      - name: Native build tools for the VPN engine (swig, NDK, CMake)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y swig
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
       - name: Create Android project
         run: |
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 711/; s/versionName "1.0"/versionName "7.1.1"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 720/; s/versionName "1.0"/versionName "7.2.0"/' android/app/build.gradle
           npx cap sync android
+      - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
+        id: vpnengine
+        run: |
+          bash plugins/netcenter-vpn/scripts/embed-openvpn.sh && echo "embedded=true" >> $GITHUB_OUTPUT || echo "VPN engine failed to embed — building the APK without it (falls back to .ovpn files)"
       - name: Build signed APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -83,13 +112,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.1.1.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.2.0.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.1.1.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.2.0.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.1.1.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.2.0.apk }
 
   release:
     needs: [windows, android]
@@ -105,8 +134,9 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.0**
-            - `NetCenter-Setup-*.exe` — مثبّت ويندوز (نافذة البرنامج + خادم يعمل تلقائياً).
-            - `NetCenter-Portable-*.zip` — نسخة بدون تثبيت.
-            - `NetCenter-*.apk` — تطبيق أندرويد.
-            - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية».
+            **مركز الشبكة NetCenter 7.2.0**
+            - `NetCenter-Setup-7.2.0.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.2.0.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.2.0.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.2.0.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.

@@ -42,6 +42,19 @@ jobs:
           print("ovpn configs:", len(g.get("ovpn", {})))
           '@ | Set-Content t.py -Encoding utf8
           python t.py
+      - name: Install OpenVPN Community client from the official site (latest MSI)
+        shell: pwsh
+        run: |
+          $page = Invoke-WebRequest https://openvpn.net/community-downloads/ -UseBasicParsing -TimeoutSec 60
+          $m = [regex]::Match($page.Content, 'https://swupdate\.openvpn\.org/community/releases/OpenVPN-[^"'' ]+-amd64\.msi')
+          if (-not $m.Success) { throw 'could not find the latest OpenVPN MSI link on the downloads page' }
+          "latest MSI: $($m.Value)"
+          Invoke-WebRequest $m.Value -OutFile $env:RUNNER_TEMP\openvpn-amd64.msi -TimeoutSec 300
+          Start-Process msiexec.exe -ArgumentList '/i', "$env:RUNNER_TEMP\openvpn-amd64.msi", '/qn', '/norestart', 'ADDLOCAL=OpenVPN,Drivers,Drivers.Wintun' -Wait
+          $exe = @('C:\Program Files\OpenVPN\bin\openvpn.exe', 'C:\Program Files (x86)\OpenVPN\bin\openvpn.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw 'OpenVPN not installed' }
+          "installed: $exe"
+
       - name: OpenVPN client test (free OpenVPN community client)
         shell: pwsh
         env: { NETCENTER_DATA: '${{ runner.temp }}\ncvpn', PYTHONIOENCODING: utf-8 }

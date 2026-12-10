@@ -1,7 +1,7 @@
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.1.1"
+  #define AppVer "7.2.0"
 #endif
 
 [Setup]
@@ -38,13 +38,27 @@ Name: "{commonappdata}\NetCenter"; Permissions: users-modify
 
 [Files]
 Source: "..\dist\NetCenter\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
+; OpenVPN Community (GPLv2) — يُنزَّل من openvpn.net في خطوة البناء ويُثبَّت بصمت
+Source: "..\dist\openvpn-amd64.msi"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "licenses\OpenVPN-LICENSE.txt"; DestDir: "{app}\licenses"
+Source: "licenses\OpenVPN-SOURCE.txt"; DestDir: "{app}\licenses"
 
 [Icons]
 Name: "{group}\NetCenter — مركز الشبكة"; Filename: "{app}\NetCenter.exe"
 Name: "{group}\Uninstall NetCenter"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\مركز الشبكة"; Filename: "{app}\NetCenter.exe"; Tasks: desktopicon
 
+[Code]
+{ لا نثبّت OpenVPN إن كان موجوداً أصلاً (بأي معمارية) }
+function OpenVPNMissing: Boolean;
+begin
+  Result := not (FileExists(ExpandConstant('{autopf}\OpenVPN\bin\openvpn.exe')) or
+                 FileExists(ExpandConstant('{autopf32}\OpenVPN\bin\openvpn.exe')) or
+                 RegKeyExists(HKLM, 'SOFTWARE\OpenVPN'));
+end;
+
 [Run]
+Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\openvpn-amd64.msi"" /qn /norestart ADDLOCAL=OpenVPN,Drivers,Drivers.Wintun"; StatusMsg: "يثبّت OpenVPN المجاني (للـ VPN)…"; Check: OpenVPNMissing; Flags: waituntilterminated
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""NetCenter Service"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\NetCenter.exe\"" --service"""; Flags: runhidden; Tasks: autostart
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetCenter"""; Flags: runhidden; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetCenter"" dir=in action=allow protocol=TCP localport=8080 profile=private,domain"; Flags: runhidden; Tasks: firewall

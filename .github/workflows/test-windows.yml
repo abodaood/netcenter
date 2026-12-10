@@ -81,6 +81,48 @@ jobs:
           if ($f.total -lt 1) { throw 'agent did not report' }
           if (-not (Get-ScheduledTask -TaskName 'NetCenter Agent' -ErrorAction SilentlyContinue)) { throw 'agent task missing' }
 
+      - name: "2.5) NetCenter 7.2 routes: schedule, repair, health, vpn favorites, hotspot removed"
+        shell: pwsh
+        run: |
+          $B = 'http://127.0.0.1:8080'
+          Invoke-RestMethod "$B/api/login" -Method Post -ContentType 'application/json' -Body '{"pin":"123456"}' -SessionVariable W | Out-Null
+          function J($path, $body) { try { Invoke-RestMethod ($B + $path) -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) -WebSession $W } catch { Write-Host "API ERROR $path => $($_.ErrorDetails.Message)"; throw } }
+
+          # device usage schedule (net-cafe replacement)
+          $sc = J '/api/schedule' @{ action = 'save'; schedule = @{ macs = @('A4:50:46:11:22:01'); start = '14:00'; end = '20:00'; days = @(0,1,2,3,4); enabled = $true } }
+          $g = Invoke-RestMethod "$B/api/schedule" -WebSession $W
+          if (-not $g.supported -or $g.schedules.Count -lt 1) { throw 'schedule not saved' }
+          "schedule saved: $($g.schedules[0].start)-$($g.schedules[0].end) days=$($g.schedules[0].days -join ',')"
+          J '/api/schedule' @{ action = 'except'; id = $sc.id; minutes = 30 } | Out-Null
+          J '/api/schedule' @{ action = 'toggle'; id = $sc.id; enabled = $false } | Out-Null
+          J '/api/schedule' @{ action = 'toggle'; id = $sc.id; enabled = $true } | Out-Null
+          J '/api/schedule' @{ action = 'delete'; id = $sc.id } | Out-Null
+          $g = Invoke-RestMethod "$B/api/schedule" -WebSession $W
+          if ($g.schedules.Count -ne 0) { throw 'schedule not deleted' }
+          'schedule save/except/toggle/delete OK'
+
+          # network repair (demo router, real background job)
+          $r = J '/api/repair' @{ all = $true }
+          for ($i = 0; $i -lt 60; $i++) { $jb = Invoke-RestMethod "$B/api/job/$($r.job)" -WebSession $W; if (-not $jb.running) { break }; Start-Sleep 1 }
+          $jb.log | ForEach-Object { "  repair: $_" }
+          if (-not $jb.ok) { throw 'repair job failed' }
+          'repair job OK'
+
+          # health diagnosis
+          $h = J '/api/health/check' @{}
+          "health alerts: $($h.alerts.Count) [$(($h.alerts | ForEach-Object { $_.key }) -join ', ')]"
+          $hg = Invoke-RestMethod "$B/api/health" -WebSession $W
+          "health route OK (active: $($hg.alerts.Count))"
+
+          # vpn favorites present
+          $v = Invoke-RestMethod "$B/api/vpn" -WebSession $W
+          if (-not $v.favorites -or $v.favorites.Count -lt 1) { throw 'no vpn favorites' }
+          "vpn favorites: $(($v.favorites | ForEach-Object { $_.cc }) -join ', ')"
+
+          # net-cafe API is gone
+          try { Invoke-RestMethod "$B/api/hotspot" -WebSession $W | Out-Null; throw 'hotspot route still exists' }
+          catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw } else { '/api/hotspot returns 404 (net-cafe removed)' } }
+
       - name: Diagnose printer sharing
         if: always()
         shell: powershell

@@ -14,7 +14,7 @@
 import base64
 import json
 
-AGENT_VERSION = "7.0"
+AGENT_VERSION = "7.2"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -51,6 +51,29 @@ if ($D.server -and $D.server -ne $C.server) { $C.server = $D.server; ($C | Conve
 $hash = [string]$D.hash
 $full = ($hash -ne $St.applied) -or ((Get-Date).ToFileTimeUtc() - [int64]$St.t -gt 18000000000) -or $Show   # تغيّر الإعداد أو مرّ 30 دقيقة
 $restart = $false
+
+# --- إصلاح الشبكة يأتي أولاً: netsh int ip reset يمحو IP الثابت، لذلك نصفّر $St.applied و$St.fw لتُعاد التهيئة كاملة في نفس الدورة
+foreach ($cmd in $D.commands) {
+  if ($cmd.type -ne 'repair' -or (@($St.cmds) -contains $cmd.id)) { continue }
+  try {
+    ipconfig /flushdns | Out-Null
+    ipconfig /release  | Out-Null
+    ipconfig /renew    | Out-Null
+    netsh int ip reset | Out-Null
+    netsh winsock reset | Out-Null
+    Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -ne 'DomainAuthenticated' } | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue
+    Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28502' -ErrorAction SilentlyContinue
+    Enable-NetFirewallRule -Group '@FirewallAPI.dll,-32752' -ErrorAction SilentlyContinue
+    foreach ($s in 'fdrespub','FDResPub','SSDPSRV','upnphost','LanmanWorkstation','LanmanServer') { Set-Service $s -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service $s -ErrorAction SilentlyContinue }
+    Restart-Service Spooler -Force -ErrorAction SilentlyContinue
+    $restart = $true
+    $St.applied = ''; $St.fw = $false
+    Step 'إصلاح الشبكة' $true 'أُصلحت — يلزم إعادة التشغيل لإتمام إعادة ضبط الشبكة'
+  } catch { Step 'إصلاح الشبكة' $false $_.Exception.Message }
+  $St.cmds = @($St.cmds) + $cmd.id
+}
+$full = ($hash -ne $St.applied) -or ((Get-Date).ToFileTimeUtc() - [int64]$St.t -gt 18000000000) -or $Show
+$I = Ident
 
 if ($full) {
   # 1) network profile + discovery/sharing rules (language-independent group ids)
@@ -164,9 +187,11 @@ if ($St.pendingAt -and [int64]$St.pendingAt -lt [int64]$boot) { $St.pendingAt = 
 $pending = [bool]$St.pendingAt -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
 $I = Ident
 $prn = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ name=$_.Name; type=[string]$_.Type; status=[string]$_.PrinterStatus; shared=[bool]$_.Shared } })
+$dsk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'" -ErrorAction SilentlyContinue
 $R = [ordered]@{ token=$C.token; agent='__VER__'; host=$env:COMPUTERNAME; mac=$I.mac; ip=$I.ip; gateway=$I.gw; iface=$I.iface; dhcp=$I.dhcp
   workgroup=$cs.Workgroup; domain=[bool]$cs.PartOfDomain; os=$os.Caption; model="$($cs.Manufacturer) $($cs.Model)"; user=[string]$cs.UserName
   ram=[math]::Round($cs.TotalPhysicalMemory/1GB,1); uptime=[int]((Get-Date) - [datetime]$os.LastBootUpTime).TotalMinutes
+  disk_free_gb=[math]::Round(($dsk.FreeSpace/1GB),1); disk_pct=[int](100*($dsk.Size-$dsk.FreeSpace)/[math]::Max(1,$dsk.Size))
   restart=[bool]$pending; printers=$prn; applied=$St.applied; done=@($done); full=[bool]$full
   steps=@($Steps); checks=[ordered]@{ router=[bool](Test-Connection $I.gw -Count 1 -Quiet); server=$true; internet=[bool](Test-Connection 1.1.1.1 -Count 1 -Quiet) } }
 try { Invoke-RestMethod -Uri "$(Base)/api/agent/report" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($R | ConvertTo-Json -Depth 6))) -TimeoutSec 10 | Out-Null } catch {}

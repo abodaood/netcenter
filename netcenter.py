@@ -45,7 +45,8 @@ WEB = APP_DIR / "web"
 DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
-VERSION = "7.1.1"
+SCHED_FILE = DATA / "schedules.json"
+VERSION = "7.2.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -206,6 +207,8 @@ class State:
     lanscan_t = 0
     last_init = 0
     events: list = load_json(DATA / "events.json", [])
+    health: dict = {}
+    seen_active: dict = {}
     lock = threading.RLock()
 
 
@@ -298,13 +301,15 @@ def enforce_lock(st):
         log("إعادة تثبيت الترددات " + " + ".join(f"B{b}" for b in locked) + " (تغيّرت — غالباً بعد إعادة تشغيل الراوتر)")
 
 
-def raise_alert(key, level, msg):
-    if key not in S.alerts:
-        S.alerts[key] = {"key": key, "level": level, "msg": msg, "t": time.time()}
-        S.alert_log.insert(0, {"t": time.time(), "m": msg, "level": level})
-        del S.alert_log[200:]
-        save_json(DATA / "alerts.json", S.alert_log)
-        log("تنبيه: " + msg)
+def raise_alert(key, level, msg, **extra):
+    if key in S.alerts:
+        S.alerts[key].update(extra)  # حدّث بيانات زر الإصلاح دون تكرار التنبيه
+        return
+    S.alerts[key] = {"key": key, "level": level, "msg": msg, "t": time.time(), **extra}
+    S.alert_log.insert(0, {"t": time.time(), "m": msg, "level": level})
+    del S.alert_log[200:]
+    save_json(DATA / "alerts.json", S.alert_log)
+    log("تنبيه: " + msg)
 
 
 def clear_alert(key):
@@ -312,6 +317,107 @@ def clear_alert(key):
     if a:
         S.alert_log.insert(0, {"t": time.time(), "m": "زال: " + a["msg"], "level": "ok"})
         save_json(DATA / "alerts.json", S.alert_log)
+
+
+# ============================================================ device usage schedules (بديل نت كافيه)
+ROS_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]  # الفهرس = weekday() في بايثون
+SCHED = load_json(SCHED_FILE, {})
+SCHED.setdefault("schedules", [])          # [{id,name,macs,start,end,days(0=اثنين),enabled,except_until}]
+SCHED.setdefault("sched_blocked", {})      # أجهزة حظرها الجدول (منفصلة تماماً عن اليدوي — لا يفك الجدول حظراً يدوياً أبداً)
+SCHED.setdefault("manual_blocked", {})     # أجهزة حظرها المستخدم يدوياً
+
+
+def sched_save():
+    save_json(SCHED_FILE, SCHED)
+
+
+def sched_window_open(sc, now=None) -> bool:
+    """True = الوقت الحالي داخل نافذة السماح (أو الجدول موقّف/مستثنى) فيسمح الجهاز."""
+    now = now or time.localtime()
+    if not sc.get("enabled", True):
+        return True
+    if float(sc.get("except_until") or 0) > time.time():
+        return True
+    days = sc.get("days") or []
+    t0, t1 = sc.get("start") or "00:00", sc.get("end") or "23:59"
+    cur = time.strftime("%H:%M", now)
+    wd = now.tm_wday
+    on = lambda d: not days or d in days
+    if t0 <= t1:
+        return on(wd) and t0 <= cur < t1
+    return (on(wd) and cur >= t0) or (on((wd + 6) % 7) and cur < t1)  # نافذة تعبر منتصف الليل
+
+
+def sched_blocked_macs() -> set:
+    out = set()
+    for sc in SCHED["schedules"]:
+        if not sched_window_open(sc):
+            out.update(sc.get("macs") or [])
+    return out
+
+
+def sched_apply():
+    """يطبّق الجداول. MikroTik: قواعد في الراوتر نفسه (تعمل والبرنامج مغلق). Huawei/Demo: set_block كل 30 ثانية."""
+    if S.router is None or not getattr(S.router, "caps", {}).get("schedule"):
+        return
+    fam = getattr(S.router, "family", "")
+    if fam == "mikrotik":
+        changed = False
+        for sc in SCHED["schedules"]:
+            want = bool(sc.get("enabled", True)) and float(sc.get("except_until") or 0) <= time.time()
+            if want != bool(sc.get("_applied")):
+                try:
+                    if want:
+                        S.router.set_schedule(sc.get("macs") or [], sc.get("start") or "00:00", sc.get("end") or "23:59",
+                                              [ROS_DAYS[d] for d in (sc.get("days") or []) if isinstance(d, int) and 0 <= d <= 6], sc["id"])
+                    else:
+                        S.router.remove_schedule(sc["id"])
+                    sc["_applied"] = want
+                    changed = True
+                except Exception as e:
+                    log("تعذّر تطبيق الجدول في الراوتر: " + str(e)[:120])
+        if changed:
+            sched_save()
+        return
+    # huawei / demo
+    want = sched_blocked_macs()
+    sb, manual = SCHED["sched_blocked"], SCHED["manual_blocked"]
+    for mac in sorted(want - set(sb)):
+        try:
+            S.router.set_block(mac, "جدول استخدام", True)
+            sb[mac] = time.time()
+        except RuntimeError as e:
+            if "full" in str(e):
+                raise_alert("sched_full", "r", "قائمة حظر الراوتر ممتلئة (16 جهازاً كحد أقصى في هواوي) — حرّر أجهزة أو استخدم MikroTik للجداول")
+        except Exception:
+            pass
+    for mac in sorted(set(sb) - want):
+        if mac not in manual:
+            try:
+                S.router.set_block(mac, "", False)
+            except Exception:
+                pass
+        sb.pop(mac, None)
+    sched_save()
+    # تنبيه عند الاقتراب من حد هواوي (16)
+    if fam == "huawei":
+        try:
+            n = sum(1 for d in (S.devcache or []) if d.get("blocked")) or len(getattr(S.router, "blocked", {}))
+            if n >= 14:
+                raise_alert("sched_full", "a", f"اقتربت من حد الحظر في راوتر هواوي ({n}/16) — الجداول الجديدة قد تفشل")
+            else:
+                clear_alert("sched_full")
+        except Exception:
+            pass
+
+
+def schedpoller():
+    while True:
+        try:
+            sched_apply()
+        except Exception:
+            pass
+        time.sleep(30)
 
 
 def held(key, cond, secs):
@@ -559,6 +665,8 @@ def no_cache(resp):
     elif request.path.startswith("/web/fonts/") or request.path.endswith((".png", ".ico")):
         resp.headers["Cache-Control"] = "public, max-age=604800"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    resp.headers["Referrer-Policy"] = "same-origin"
     # ضغط gzip للنصوص — الصفحة تنزل أسرع على الجوال والواي فاي
     try:
         ct = resp.headers.get("Content-Type", "")
@@ -1053,8 +1161,14 @@ def api_devices():
 @need_router
 def api_block():
     j = request.json or {}
-    S.router.set_block(j["mac"], j.get("name", ""), bool(j.get("block")))
-    log(("حظر " if j.get("block") else "فك حظر ") + (j.get("name") or j["mac"]))
+    mac = R.norm_mac(j["mac"]) or j["mac"]
+    S.router.set_block(mac, j.get("name", ""), bool(j.get("block")))
+    if j.get("block"):
+        SCHED["manual_blocked"][mac] = j.get("name", "")
+    else:
+        SCHED["manual_blocked"].pop(mac, None)
+    sched_save()
+    log(("حظر " if j.get("block") else "فك حظر ") + (j.get("name") or mac))
     return jsonify(ok=True)
 
 
@@ -1880,7 +1994,7 @@ def api_fleet():
 def api_fleet_cmd():
     j = request.json or {}
     typ = j.get("type")
-    if typ not in ("restart", "shutdown", "cancel", "rename", "desc", "flushdns", "apply", "uninstall"):
+    if typ not in ("restart", "shutdown", "cancel", "rename", "desc", "flushdns", "apply", "uninstall", "repair"):
         return jsonify(error="type"), 400
     macs = list(AGENTS) if j.get("macs") == "all" else [R.norm_mac(m) or m for m in j.get("macs", []) if (R.norm_mac(m) or m) in AGENTS]
     if typ == "restart" and j.get("macs") == "all-pending":
@@ -1905,7 +2019,7 @@ def api_fleet_cmd():
                 AGENTS[m]["host"] = kw["name"]
         CMDS.clear()
     L = {"restart": "إعادة تشغيل", "shutdown": "إيقاف تشغيل", "cancel": "إلغاء الإيقاف", "rename": "تغيير اسم", "desc": "وصف", "flushdns": "تحديث الشبكة",
-         "apply": "إعادة تطبيق الإعدادات", "uninstall": "إزالة العميل"}[typ]
+         "apply": "إعادة تطبيق الإعدادات", "uninstall": "إزالة العميل", "repair": "إصلاح الشبكة"}[typ]
     log(f"أمر {L} → {len(macs)} جهاز")
     return jsonify(ok=True, count=len(macs))
 
@@ -2328,17 +2442,23 @@ def api_vpn_fav():
 
 
 def vpn_watch():
-    """كل 15 دقيقة: يحدّث القائمة وينبّه عندما تصبح دولة مفضلة متاحة."""
-    seen = set()
+    """كل 15 دقيقة: ينبّه بزر اتصال مباشر عندما يظهر خادم في دولة مفضلة، ويزيل التنبيه عند اختفائه."""
     while True:
         time.sleep(900)
         try:
             g = vpngate_fetch(force=True)
-            now = {s["cc"] for s in g["servers"]}
+            by = {}
+            for sv in g["servers"]:
+                by.setdefault(sv["cc"], []).append(sv)
             for cc in CFG.get("vpn_fav", []):
-                if cc in now and cc not in seen:
-                    log(f"VPN: أصبح خادم {AR_COUNTRY.get(cc, cc)} متاحاً الآن")
-            seen = now & set(CFG.get("vpn_fav", []))
+                L = by.get(cc) or []
+                if L:
+                    L.sort(key=lambda x: -(x["mbps"] or 0))
+                    b = L[0]
+                    raise_alert("vpn_" + cc, "g", f"خادم VPN مجاني متاح في {AR_COUNTRY.get(cc, cc)} ({b['ip']} — {b['mbps']:g} ميجابت)",
+                                fix="vpn", ip=b["ip"], cc=cc)
+                else:
+                    clear_alert("vpn_" + cc)
         except Exception:
             pass
 
@@ -2389,7 +2509,7 @@ def router_tool():
     return send_from_directory(WEB, "router-tool.html")
 
 
-# ============================================================ net-cafe: speed limits, hotspot users/cards, sessions
+# ============================================================ speed limits + device schedules + repair + health
 def _cap(name):
     return getattr(S.router, "caps", {}).get(name)
 
@@ -2412,44 +2532,256 @@ def api_limit():
     return jsonify(ok=True)
 
 
-@app.get("/api/hotspot")
-@admin_required
-@need_router
-def api_hotspot():
-    if not _cap("hotspot"):
-        return jsonify(enabled=False)
-    return jsonify(enabled=True, profiles=S.router.hs_profiles(), users=S.router.hs_users(), active=S.router.hs_active())
+# ============================================================ جدولة استخدام الأجهزة
+def _sched_names():
+    return {d.get("mac"): d.get("name") for d in (S.devcache or []) if d.get("mac")}
 
 
-@app.post("/api/hotspot")
+@app.get("/api/schedule")
 @admin_required
 @need_router
-def api_hotspot_do():
-    if not _cap("hotspot"):
-        return jsonify(error="unsupported", message="الكروت والمستخدمون متاحة في MikroTik مع Hotspot مفعّل"), 400
+def api_schedule():
+    caps = getattr(S.router, "caps", {})
+    names = _sched_names()
+    out = []
+    for sc in SCHED["schedules"]:
+        out.append({k: sc.get(k) for k in ("id", "name", "macs", "start", "end", "days", "enabled", "except_until")}
+                   | {"blocking": not sched_window_open(sc),
+                      "names": [names.get(m) or (DEVMETA.get(m) or {}).get("alias") or (DEVMETA.get(m) or {}).get("host") or m for m in sc.get("macs") or []]})
+    clock = None
+    if getattr(S.router, "family", "") == "mikrotik":
+        clock = safe(lambda: S.router.router_clock(), None)
+    return jsonify(schedules=out, caps=caps, supported=bool(caps.get("schedule")), router_clock=clock,
+                   server_time=time.strftime("%H:%M"), router_family=getattr(S.router, "family", ""))
+
+
+@app.post("/api/schedule")
+@admin_required
+@need_router
+def api_schedule_do():
+    if not getattr(S.router, "caps", {}).get("schedule"):
+        return jsonify(error="unsupported", message="جدولة الاستخدام غير مدعومة في هذا الراوتر"), 400
     j = request.json or {}
     a = j.get("action")
-    if a == "add":
-        made = S.router.hs_add(int(j.get("count") or 1), j.get("profile") or "", float(j.get("hours") or 0), float(j.get("gb") or 0),
-                               re.sub(r"[^A-Za-z0-9]", "", str(j.get("prefix") or ""))[:4], str(j.get("comment") or "")[:40])
-        log(f"إنشاء {len(made)} كرت إنترنت")
-        return jsonify(ok=True, made=made)
-    if a == "remove":
-        S.router.hs_remove([str(i) for i in j.get("ids", [])][:500])
-        log(f"حذف {len(j.get('ids', []))} مستخدم")
+    mikrotik = getattr(S.router, "family", "") == "mikrotik"
+    if a == "save":
+        sc = j.get("schedule") or {}
+        macs = [m for m in (R.norm_mac(x) for x in sc.get("macs") or []) if m]
+        hm = lambda v: bool(re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", str(v or "")))
+        if not macs:
+            return jsonify(error="macs", message="اختر جهازاً واحداً على الأقل"), 400
+        if not (hm(sc.get("start")) and hm(sc.get("end"))):
+            return jsonify(error="time", message="وقت البداية أو النهاية غير صحيح"), 400
+        if sc.get("start") == sc.get("end"):
+            return jsonify(error="time", message="وقتا البداية والنهاية متماثلان"), 400
+        days = sorted({int(d) for d in sc.get("days") or [] if str(d).isdigit() and 0 <= int(d) <= 6})
+        cur = next((x for x in SCHED["schedules"] if x["id"] == sc.get("id")), None)
+        if cur is None:
+            cur = {"id": secrets.token_hex(4)}
+            SCHED["schedules"].append(cur)
+        elif mikrotik and cur.get("_applied"):
+            safe(lambda: S.router.remove_schedule(cur["id"]), None)
+            cur["_applied"] = False
+        fmt = lambda v: "%02d:%02d" % tuple(int(x) for x in str(v).split(":"))
+        cur.update({"name": str(sc.get("name") or "")[:40], "macs": macs, "start": fmt(sc["start"]), "end": fmt(sc["end"]),
+                    "days": days, "enabled": bool(sc.get("enabled", True))})
+        sched_save()
+        sched_apply()
+        log(f"حفظ جدول استخدام ({cur['start']}–{cur['end']}) لـ {len(macs)} جهاز")
+        return jsonify(ok=True, id=cur["id"])
+    if a == "delete":
+        sc = next((x for x in SCHED["schedules"] if x["id"] == j.get("id")), None)
+        if sc:
+            if mikrotik:
+                safe(lambda: S.router.remove_schedule(sc["id"]), None)
+            SCHED["schedules"].remove(sc)
+            sched_save()
+            sched_apply()  # يفك حظر أجهزته ما لم تكن محظورة يدوياً أو بجدول آخر
+            log("حذف جدول استخدام")
         return jsonify(ok=True)
-    if a == "kick":
-        S.router.hs_kick(str(j.get("id")))
-        log("قطع جلسة " + str(j.get("user", "")))
+    if a == "toggle":
+        sc = next((x for x in SCHED["schedules"] if x["id"] == j.get("id")), None)
+        if sc:
+            sc["enabled"] = bool(j.get("enabled"))
+            sched_save()
+            sched_apply()
+            log(("تفعيل" if sc["enabled"] else "إيقاف") + " جدول استخدام")
         return jsonify(ok=True)
-    if a == "profile":
-        name = re.sub(r"[^\w\-\u0600-\u06FF]", "", str(j.get("name") or ""))[:24]
-        if not name:
-            return jsonify(error="name", message="اكتب اسم الباقة"), 400
-        S.router.hs_profile_add(name, float(j.get("down") or 0), float(j.get("up") or 0), int(j.get("shared") or 1))
-        log("إضافة باقة " + name)
+    if a == "except":
+        sc = next((x for x in SCHED["schedules"] if x["id"] == j.get("id")), None)
+        mins = min(24 * 60, max(1, int(j.get("minutes") or 0)))
+        if sc:
+            sc["except_until"] = time.time() + mins * 60
+            sched_save()
+            sched_apply()
+            log(f"استثناء مؤقت من الجدول: {mins} دقيقة")
+        return jsonify(ok=True, until=(sc or {}).get("except_until", 0))
+    if a == "apply":
+        sched_apply()
         return jsonify(ok=True)
     return jsonify(error="action"), 400
+
+
+# ============================================================ إصلاح الشبكة
+def _repair_job(say, mac=None, netonly=False, allnet=False):
+    ok = True
+    if allnet:
+        say("إصلاح شبكة الخادم نفسه…")
+        try:
+            ok = bool(SRV.repair_local(say)) and ok
+        except Exception as e:
+            say("تعذّر إصلاح الخادم: " + str(e)[:150])
+            ok = False
+    targets = []
+    if mac:
+        targets = [mac]
+    elif allnet:
+        targets = [d["mac"] for d in (S.devcache or []) if d.get("mac") and d["mac"] != "SELF" and d.get("active")]
+    if not targets and not allnet:
+        say("لا يوجد جهاز محدد")
+        return False
+    blocked_now = sched_blocked_macs() if S.router is not None else set()
+    for m in targets[:60]:
+        name = (DEVMETA.get(m) or {}).get("alias") or (AGENTS.get(m) or {}).get("host") or m
+        say(f"— {name} —")
+        if not netonly and m in AGENTS:
+            queue_cmd([m], "repair")
+            say("أُرسل أمر الإصلاح للعميل — يعمل خلال دقيقتين ويعيد تطبيق الإعدادات تلقائياً (IP الثابت ومجموعة العمل والطابعات)")
+        elif not netonly:
+            say("لا يوجد عميل على الجهاز — يُصلَح ما يمكن من جهة الراوتر")
+        if S.router is not None and getattr(S.router, "caps", {}).get("static"):
+            e = CFG["ipmap"].get(m) or {}
+            if e.get("router") and e.get("ip"):
+                try:
+                    S.router.set_static(m, e["ip"])
+                    say("أُعيد حجز IP الثابت في الراوتر")
+                except Exception as ex:
+                    say("تعذّر حجز IP: " + str(ex)[:120])
+                    ok = False
+        if S.router is not None and getattr(S.router, "caps", {}).get("block"):
+            if m in SCHED["manual_blocked"] or m in blocked_now:
+                say("تخطّي الفصل وإعادة الوصل — الجهاز محظور (يدوي أو بموجب جدول)")
+            else:
+                try:
+                    S.router.set_block(m, name, True)
+                    time.sleep(5)
+                    S.router.set_block(m, "", False)
+                    say("فُصل الجهاز 5 ثوانٍ ثم أُعيد وصله")
+                except Exception as ex:
+                    say("تعذّر الفصل وإعادة الوصل: " + str(ex)[:120])
+                    ok = False
+    say("اكتمل الإصلاح" if ok else "اكتمل الإصلاح مع ملاحظات — راجع الأسطر أعلاه")
+    return ok
+
+
+@app.post("/api/repair")
+@admin_required
+def api_repair():
+    j = request.json or {}
+    allnet = bool(j.get("all"))
+    mac = R.norm_mac(j.get("mac") or "") or str(j.get("mac") or "")
+    if not allnet and not mac:
+        return jsonify(error="mac", message="حدّد جهازاً أو الشبكة كلها"), 400
+    jid = SV.start_job("إصلاح الشبكة" + (" (كل الأجهزة)" if allnet else ""), _repair_job, mac or None, bool(j.get("net")), allnet)
+    log("بدء إصلاح الشبكة" + (" لكل الأجهزة" if allnet else " لجهاز " + mac))
+    return jsonify(ok=True, job=jid)
+
+
+# ============================================================ تشخيص الأعطال
+def _printer_port_open(ip, port):
+    if CFG.get("router_url") == "demo":
+        return ip != "192.168.8.50"  # في العرض التجريبي: الطابعة معطلة لإظهار التنبيه
+    return SV.tcp_open(ip, port, 1.2)
+
+
+def run_health_check():
+    """يكتشف الأعطال ويحدّث S.alerts بمفاتيح miss_/dup_/nonet_/prn_/disk_/reb_ وزر إصلاح لكل تنبيه."""
+    now = time.time()
+    found = set()
+
+    def alert(key, level, msg, **kw):
+        found.add(key)
+        raise_alert(key, level, msg, **kw)
+
+    # 1) جهاز اختفى فجأة
+    active = {d["mac"] for d in (S.devcache or []) if d.get("active") and d.get("mac") and d["mac"] != "SELF"}
+    seen = S.seen_active
+    for m in active:
+        seen[m] = now
+    for m, t0 in list(seen.items()):
+        if m in active or (m in AGENTS and agent_online(AGENTS[m])):
+            continue
+        if now - t0 < 300 or now - float((DEVMETA.get(m) or {}).get("first", now)) < 600:
+            continue
+        name = (DEVMETA.get(m) or {}).get("alias") or (DEVMETA.get(m) or {}).get("host") or m
+        alert("miss_" + m, "a", f"اختفى الجهاز {name} عن الشبكة منذ {int((now - t0) / 60)} دقيقة — قد يكون كابلاً فُصل أو جهازاً معلقاً", fix="repair_net", mac=m)
+    # 2) IP مكرر
+    ips = {}
+    for d in (S.devcache or []):
+        if d.get("active") and d.get("ip"):
+            ips.setdefault(d["ip"], []).append(d.get("name") or d.get("mac") or "?")
+    for ip, ns in ips.items():
+        if len(ns) > 1:
+            alert("dup_" + ip, "r", f"عنوان IP مكرر ({ip}) على {len(ns)} أجهزة: {'، '.join(ns[:3])} — احجز عناوين ثابتة من صفحة الأجهزة", fix="ipmap")
+    # 3) تقارير العملاء: بلا إنترنت، قرص ممتلئ، يحتاج إعادة تشغيل
+    for m, a in AGENTS.items():
+        if not agent_online(a):
+            continue
+        nm = a.get("host") or m
+        chk = a.get("checks") or {}
+        if chk.get("internet") is False and chk.get("router"):
+            alert("nonet_" + m, "a", f"{nm}: متصل بالشبكة لكن بلا إنترنت — غالباً DNS أو بوابة خاطئة", fix="repair", mac=m)
+        try:
+            if float(a.get("disk_pct") or 0) >= 90:
+                alert("disk_" + m, "a", f"{nm}: القرص شبه ممتلئ ({int(float(a.get('disk_pct')))}% — متبقٍ {a.get('disk_free_gb', '?')} جيجا)", fix="repair", mac=m)
+        except Exception:
+            pass
+        if a.get("restart"):
+            alert("reb_" + m, "a", f"{nm}: يحتاج إعادة تشغيل لإكمال الإعدادات", fix="restart_pc", mac=m)
+    # 4) طابعة لا تستجيب على منافذ الطباعة
+    for d in (S.devcache or []):
+        if not d.get("active") or not d.get("ip"):
+            continue
+        meta = DEVMETA.get(d.get("mac") or "", {})
+        if (meta.get("kind") or dev_kind(d.get("name") or "")) != "printer":
+            continue
+        if not any(_printer_port_open(d["ip"], p) for p in (9100, 631, 515)):
+            alert("prn_" + d["ip"], "a", f"الطابعة {d.get('name') or d['ip']} لا تستجيب على منافذ الطباعة (9100/631/515) — تحقق من تشغيلها وكابلها", fix="repair_net", mac=d.get("mac"), ip=d["ip"])
+    # 5) قرص الخادم نفسه
+    try:
+        du = shutil.disk_usage(str(DATA))
+        pct = 100 * (du.total - du.free) / max(1, du.total)
+        if pct >= 90 or du.free < 5 * 1024 ** 3:
+            alert("disk_server", "r", f"قرص الخادم شبه ممتلئ ({int(pct)}% — متبقٍ {du.free / 1024 ** 3:.0f} جيجا) — انقل النسخ الاحتياطية أو احذف ملفات قديمة", fix="repair")
+    except Exception:
+        pass
+    # إزالة تنبيهات زالت أسبابها
+    for k in [k for k in S.alerts if k.split("_")[0] in ("miss", "dup", "nonet", "prn", "disk", "reb") and k not in found]:
+        clear_alert(k)
+    S.health = {"t": now}
+    return dict(S.alerts)
+
+
+def healthpoller():
+    while True:
+        time.sleep(60)
+        try:
+            if S.router is not None or AGENTS:
+                run_health_check()
+        except Exception:
+            pass
+
+
+@app.get("/api/health")
+@admin_required
+def api_health():
+    return jsonify(alerts=list(S.alerts.values()), t=(S.health or {}).get("t"))
+
+
+@app.post("/api/health/check")
+@admin_required
+def api_health_check():
+    return jsonify(alerts=list(run_health_check().values()), t=time.time())
 
 
 # ============================================================ local network: wake-on-LAN, LAN scan
@@ -2660,6 +2992,8 @@ def main():
     RUN["port"] = port
     threading.Thread(target=poller, daemon=True).start()
     threading.Thread(target=devpoller, daemon=True).start()
+    threading.Thread(target=schedpoller, daemon=True).start()
+    threading.Thread(target=healthpoller, daemon=True).start()
 
     def remote_autostart():
         time.sleep(4)

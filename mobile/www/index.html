@@ -50,6 +50,13 @@ input:focus{outline:2px solid var(--acc);border-color:transparent}
  <button class="btn soft" id="add">إضافة وفتح</button>
 </div>
 
+<div class="card" id="vpnCard" hidden>
+ <h2>VPN مجاني مباشر</h2>
+ <div class="muted">خوادم VPN Gate المجانية من خادمك — الدول المفضلة أولاً. يتصل التطبيق بنفسه، بلا برامج خارجية.</div>
+ <div id="vpnList"></div>
+ <div class="muted" id="vpnMsg" style="margin-top:6px"></div>
+</div>
+
 <div class="card">
  <h2>صفحة إدارة الراوتر</h2>
  <div class="muted">يفتح لوحة الراوتر الأصلية لأي شبكة متصل بها الجوال (هواوي، ميكروتك، TP-Link، ZTE، STC، موبايلي، زين…) لتسجّل الدخول بحساب المدير وتتحكم بكل إعداداته.</div>
@@ -57,7 +64,7 @@ input:focus{outline:2px solid var(--acc);border-color:transparent}
  <div class="muted" id="rMsg" style="margin-top:6px"></div>
 </div>
 
-<div class="foot">NetCenter 7.0</div>
+<div class="foot">NetCenter 7.2.0</div>
 
 <script>
 const $=s=>document.querySelector(s);
@@ -114,6 +121,34 @@ $('#scan').onclick=async()=>{
   alertBox(found.length?('وُجد '+found.length+' — اضغط عليه للفتح'):'لم يُعثر على مركز الشبكة. شغّل البرنامج على الكمبيوتر واسمح له في الجدار الناري، أو أضف العنوان يدوياً.');
   if(found.length===1)open(found[0]);
 };
+
+// ---------- VPN مباشر من التطبيق (محرك مدمج في أندرويد)
+const vpnPlugin=()=>window.Capacitor&&Capacitor.getPlatform&&Capacitor.getPlatform()==='android'&&Capacitor.registerPlugin?Capacitor.registerPlugin('NetCenterVpn'):null;
+async function vpnInit(){
+  const last=(()=>{try{return localStorage.getItem('nc.last')}catch(e){return null}})();
+  if(!last)return;
+  let V=null;
+  try{const r=await get(last+'/api/vpn',2500);if(r.status!==200)return;V=JSON.parse(r.text)}catch(e){return}
+  const fav=(V.favorites||[]).filter(c=>!c.unavailable&&c.best);
+  if(!fav.length)return;
+  $('#vpnCard').hidden=false;
+  const native=!!vpnPlugin();
+  $('#vpnList').innerHTML=fav.map(c=>`<button class="srv" data-vpn="${esc(c.best.ip)}" data-cc="${esc(c.cc)}"><span class="d on"></span><div><b>${esc(c.name)}</b><span>${esc(c.best.ip)} · ${c.best.mbps} Mbps · زمن ${c.best.ping||'–'} ms</span></div><span class="tag">${native?'اتصال':'فتح'}</span></button>`).join('');
+  $('#vpnMsg').textContent=native?'اضغط دولة ليتصل التطبيق بالـ VPN مباشرة (الموافقة تُطلب أول مرة فقط).':'اضغط دولة لفتح صفحة الـ VPN في مركز الشبكة.';
+  $('#vpnList').onclick=async e=>{const b=e.target.closest('[data-vpn]');if(!b)return;
+    if(!native){open(last);return}
+    b.disabled=true;$('#vpnMsg').textContent='يجهّز ملف الاتصال…';
+    try{
+      const r=await get(last+'/api/vpn/ovpn?ip='+encodeURIComponent(b.dataset.vpn)+'&cc='+b.dataset.cc,6000);
+      if(r.status!==200)throw new Error('تعذّر جلب ملف الاتصال — سجّل الدخول برمز المسؤول في صفحة مركز الشبكة أولاً');
+      $('#vpnMsg').textContent='يتصل…';
+      const res=await vpnPlugin().connect({config:r.text,username:'vpn',password:'vpn'});
+      if(res&&res.ok===false)throw new Error(res.error||'فشل الاتصال');
+      $('#vpnMsg').textContent='أُرسل طلب الاتصال — وافق على نافذة VPN أول مرة، والحالة تظهر في الإشعارات.';
+    }catch(x){$('#vpnMsg').textContent=String(x.message||x)+' — البديل: افتح مركز الشبكة ← الإنترنت ← VPN مجاني.'}
+    b.disabled=false};
+}
+vpnInit();
 
 $('#router').onclick=async()=>{const b=$('#router');b.disabled=true;$('#rMsg').textContent='يكتشف الراوتر…';
   const g=await findGateway();b.disabled=false;

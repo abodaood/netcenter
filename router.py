@@ -621,18 +621,12 @@ class DemoRouter:
         self.static: dict[str, str] = {"F0:B4:29:BB:CC:06": "192.168.8.50"}
         self.radios = {"2.4": True, "5": True}
         self.caps = {"signal": True, "bands": True, "block": True, "static": True, "wifi": True, "reboot": True, "urlfilter": True,
-                     "limits": True, "vpn": True, "hotspot": True, "sessions": True}
+                     "limits": True, "vpn": True, "schedule": True}
         self.lock = threading.RLock()
         self.t0 = time.time()
         self.vpn = {"server": "", "enabled": False}
         self.limits: dict[str, dict] = {"1A:2B:3C:4D:5E:07": {"down": 5.0, "up": 1.0}}
-        self.hs_prof = [{"name": "default", "rate": "", "shared": 1}, {"name": "ساعة-5M", "rate": "1M/5M", "shared": 1}, {"name": "يوم-10M", "rate": "2M/10M", "shared": 1}]
-        self.hs = [{"id": f"*{i}", "name": n, "password": p, "profile": pr, "uptime": up, "limit_uptime": lu, "bytes": b, "limit_bytes": 0, "disabled": False,
-                    "comment": "NetCenter 2026-12-08"} for i, (n, p, pr, up, lu, b) in enumerate([
-                        ("40112", "7731", "ساعة-5M", "38m12s", "1h", 412e6), ("40113", "2290", "ساعة-5M", "0s", "1h", 0),
-                        ("51870", "4417", "يوم-10M", "3h05m", "24h", 3.1e9), ("51871", "9083", "يوم-10M", "0s", "24h", 0)], 1)]
-        self.hs_act = [{"id": "*a1", "user": "40112", "ip": "10.5.50.12", "mac": "8C:79:F5:01:22:33", "uptime": "38m12s", "left": "21m48s", "bytes": 412e6},
-                       {"id": "*a2", "user": "51870", "ip": "10.5.50.19", "mac": "F4:F5:DB:10:44:55", "uptime": "3h05m", "left": "20h55m", "bytes": 3.1e9}]
+        self.schedules: dict[str, dict] = {}
         self.devs = [
             ("A4:50:46:11:22:01", "DESKTOP-F3FC23C", "192.168.8.101", "Ethernet", "cable"),
             ("B2:9F:1A:33:44:02", "Z2474", "192.168.8.112", "Wireless", "5"),
@@ -706,34 +700,15 @@ class DemoRouter:
         else:
             self.limits.pop(mac, None)
 
-    def hs_profiles(self):
-        return [dict(p) for p in self.hs_prof]
+    def set_schedule(self, macs, start, end, days, sid):
+        self.schedules[sid] = {"macs": list(macs), "start": start, "end": end, "days": list(days)}
 
-    def hs_profile_add(self, name, down, up, shared=1):
-        self.hs_prof.append({"name": name, "rate": f"{up or 0}M/{down or 0}M" if (down or up) else "", "shared": shared})
+    def remove_schedule(self, sid):
+        self.schedules.pop(sid, None)
 
-    def hs_users(self):
-        return [dict(u) for u in self.hs]
-
-    def hs_add(self, count, profile, hours, gb, prefix="", comment=""):
-        made = []
-        for _ in range(max(1, min(200, int(count)))):
-            n = (prefix or "") + "".join(random.choice("0123456789") for _ in range(5))
-            p = "".join(random.choice("0123456789") for _ in range(4))
-            self.hs.append({"id": f"*{len(self.hs) + 10}", "name": n, "password": p, "profile": profile or "default", "uptime": "0s",
-                            "limit_uptime": f"{hours}h" if hours else "", "bytes": 0, "limit_bytes": int(float(gb) * 1024 ** 3) if gb else 0,
-                            "disabled": False, "comment": comment or "NetCenter " + time.strftime("%Y-%m-%d")})
-            made.append({"name": n, "password": p})
-        return made
-
-    def hs_remove(self, ids):
-        self.hs = [u for u in self.hs if u["id"] not in ids]
-
-    def hs_active(self):
-        return [dict(s) for s in self.hs_act]
-
-    def hs_kick(self, sid):
-        self.hs_act = [s for s in self.hs_act if s["id"] != sid]
+    def router_clock(self):
+        lt = time.localtime()
+        return {"time": time.strftime("%H:%M:%S", lt), "date": time.strftime("%Y-%m-%d", lt), "tz": "demo"}
 
     def devices(self):
         out = []

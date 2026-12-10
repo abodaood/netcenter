@@ -1,0 +1,13 @@
+OpenVPN Community Edition (GPLv2)
+=================================
+
+This installer bundles the unmodified OpenVPN Community MSI.
+
+- Project:  https://openvpn.net/community/
+- Downloads: https://openvpn.net/community-downloads/
+- Source code: https://github.com/OpenVPN/openvpn
+- License: GNU General Public License version 2 (see OpenVPN-LICENSE.txt)
+
+OpenVPN for Android (ics-openvpn, used in the NetCenter Android app)
+- Project: https://github.com/schwabe/ics-openvpn (version v0.7.51)
+- License: GPLv2 with additional terms (see mobile/LICENSE-ics-openvpn.txt)

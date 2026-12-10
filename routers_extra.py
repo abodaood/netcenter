@@ -15,6 +15,7 @@ import time
 from router import as_list, internet_ok, norm_mac
 
 NC = "NetCenter"
+ROS_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def _rand(n, chars=string.ascii_lowercase + string.digits):
@@ -50,7 +51,7 @@ class MikroTikRouter:
         self.api = None
         self.lock = threading.RLock()
         self.caps = {"signal": False, "bands": False, "block": True, "static": True, "wifi": False, "reboot": True,
-                     "urlfilter": True, "limits": True, "hotspot": False, "sessions": False}
+                     "urlfilter": True, "limits": True, "schedule": True}
         self._wan = None
 
     # ---- session
@@ -58,11 +59,6 @@ class MikroTikRouter:
         import librouteros
         self.close()
         self.api = librouteros.connect(self.host, self.username, self.password, port=self.port, timeout=8)
-        try:
-            self.caps["hotspot"] = bool(list(self.api.path("ip", "hotspot")))
-            self.caps["sessions"] = self.caps["hotspot"]
-        except Exception:
-            self.caps["hotspot"] = False
         return True
 
     def close(self):
@@ -299,69 +295,57 @@ class MikroTikRouter:
         raise RuntimeError("unsupported")
     set_radio = set_guest = set_lte_mask
 
-    # ---- Hotspot (net-cafe)
-    def hs_profiles(self) -> list[dict]:
-        def f(a):
-            return [{"name": p.get("name"), "rate": p.get("rate-limit") or "", "shared": p.get("shared-users", 1)} for p in self._p(a, "ip", "hotspot", "user", "profile")]
-        return self._run(f)
+    # ---- جدولة استخدام الأجهزة (تُنفَّذ داخل الراوتر وتعمل حتى مع إغلاق البرنامج)
+    def set_schedule(self, macs, start, end, days, sid):
+        """يسمح بالإنترنت داخل النافذة فقط: قاعدتا accept بوقت الجدول ثم drop دائم للجهاز.
+        الفترات التي تعبر منتصف الليل تُقسَّم إلى قاعدتي accept (الثانية لليوم التالي)."""
+        macs = [norm_mac(m) for m in macs]
+        days = list(days) if days else ROS_DAYS[:]  # كل الأيام
+        cmt = f"{NC}:sched:{sid}"
 
-    def hs_profile_add(self, name, down_mbps, up_mbps, shared=1):
-        def f(a):
-            rate = f"{int(float(up_mbps or 0) * 1000)}k/{int(float(down_mbps or 0) * 1000)}k" if (down_mbps or up_mbps) else ""
-            kw = {"name": name, "shared-users": str(int(shared or 1))}
-            if rate:
-                kw["rate-limit"] = rate
-            self._p(a, "ip", "hotspot", "user", "profile").add(**kw)
-            return True
-        return self._run(f)
+        def segs():
+            if end > start:  # نافذة عادية داخل اليوم
+                yield start, end, days
+            else:  # تعبر منتصف الليل
+                yield start, "23:59:59", days
+                yield "00:00", end, [ROS_DAYS[(ROS_DAYS.index(d) + 1) % 7] for d in days]
 
-    def hs_users(self) -> list[dict]:
         def f(a):
-            out = []
-            for u in self._p(a, "ip", "hotspot", "user"):
-                if u.get("name") == "default-trial":
-                    continue
-                out.append({"id": u.get(".id"), "name": u.get("name"), "password": u.get("password", ""), "profile": u.get("profile", ""),
-                            "uptime": u.get("uptime", ""), "limit_uptime": u.get("limit-uptime", ""), "bytes": (u.get("bytes-in") or 0) + (u.get("bytes-out") or 0),
-                            "limit_bytes": u.get("limit-bytes-total") or 0, "disabled": bool(u.get("disabled")), "comment": u.get("comment", "")})
-            return out
-        return self._run(f)
+            P = self._p(a, "ip", "firewall", "filter")
+            for r in list(P):
+                if str(r.get("comment", "")).startswith(cmt):
+                    P.remove(r[".id"])
+            first = next(iter(P), None)
 
-    def hs_add(self, count, profile, hours, gb, prefix="", comment="") -> list[dict]:
-        def f(a):
-            P = self._p(a, "ip", "hotspot", "user")
-            made = []
-            for _ in range(max(1, min(200, int(count)))):
-                name = (prefix or "") + _rand(5, string.digits)
-                pw = _rand(4, string.digits)
-                kw = {"name": name, "password": pw, "comment": comment or f"{NC} {time.strftime('%Y-%m-%d')}"}
-                if profile:
-                    kw["profile"] = profile
-                if hours:
-                    kw["limit-uptime"] = fmt_uptime(hours)
-                if gb:
-                    kw["limit-bytes-total"] = str(int(float(gb) * 1024 ** 3))
+            def add(**kw):
+                if first:
+                    kw["place-before"] = first[".id"]
                 P.add(**kw)
-                made.append({"name": name, "password": pw})
-            return made
-        return self._run(f)
 
-    def hs_remove(self, ids: list[str]):
-        def f(a):
-            P = self._p(a, "ip", "hotspot", "user")
-            for i in ids:
-                P.remove(i)
+            for mac in macs:
+                for n, (t0, t1, ds) in enumerate(segs(), 1):
+                    add(chain="forward", **{"src-mac-address": mac, "action": "accept",
+                                            "time": f"{t0}-{t1},{','.join(ds)}", "comment": f"{cmt}:a{n}:{mac}"})
+                add(chain="forward", **{"src-mac-address": mac, "action": "drop", "comment": f"{cmt}:d:{mac}"})
             return True
         return self._run(f)
 
-    def hs_active(self) -> list[dict]:
+    def remove_schedule(self, sid):
+        cmt = f"{NC}:sched:{sid}"
+
         def f(a):
-            return [{"id": s.get(".id"), "user": s.get("user"), "ip": s.get("address"), "mac": norm_mac(s.get("mac-address")), "uptime": s.get("uptime", ""),
-                     "left": s.get("session-time-left", ""), "bytes": (s.get("bytes-in") or 0) + (s.get("bytes-out") or 0)} for s in self._p(a, "ip", "hotspot", "active")]
+            P = self._p(a, "ip", "firewall", "filter")
+            for r in list(P):
+                if str(r.get("comment", "")).startswith(cmt):
+                    P.remove(r[".id"])
+            return True
         return self._run(f)
 
-    def hs_kick(self, sid):
-        return self._run(lambda a: (self._p(a, "ip", "hotspot", "active").remove(sid), True)[1])
+    def router_clock(self) -> dict:
+        def f(a):
+            c = next(iter(self._p(a, "system", "clock")), {})
+            return {"time": c.get("time", ""), "date": c.get("date", ""), "tz": c.get("time-zone-name", "")}
+        return self._run(f)
 
 
 # ======================================================================== TP-Link

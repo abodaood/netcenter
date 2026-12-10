@@ -1,0 +1,7 @@
+{
+  "name": "netcenter-vpn",
+  "version": "7.2.0",
+  "description": "NetCenter VPN — اتصال OpenVPN مباشر من التطبيق (محرك ics-openvpn GPLv2)",
+  "capacitor": { "android": { "src": "android" } },
+  "files": ["android/", "scripts/"]
+}

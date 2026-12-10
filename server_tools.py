@@ -353,8 +353,31 @@ if ($LASTEXITCODE -ne 0) { throw ('تعذّر الاتصال بالخادم: ' +
         if "OK" not in out:
             raise RuntimeError(clean_err(out))
 
+    # ---- إصلاح الشبكة على هذا الخادم (بدون netsh int ip reset — لا نمس إعداد الخادم نفسه)
+    def repair_local(self, say) -> bool:
+        script = """
+try { ipconfig /flushdns | Out-Null; 'تم تنظيف ذاكرة DNS' } catch { 'تعذّر تنظيف DNS: ' + $_.Exception.Message }
+try { ipconfig /release  | Out-Null; ipconfig /renew | Out-Null; 'تم تجديد عنوان IP' } catch { 'تعذّر تجديد IP: ' + $_.Exception.Message }
+try { netsh winsock reset | Out-Null; 'أُعيد ضبط Winsock (يكتمل بعد إعادة التشغيل)' } catch { 'تعذّر ضبط Winsock: ' + $_.Exception.Message }
+try { Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private; 'أصبحت الشبكة «خاصة»' } catch { 'تعذّر ضبط نوع الشبكة: ' + $_.Exception.Message }
+try { Enable-NetFirewallRule -DisplayGroup '@FirewallAPI.dll,-28502' -ErrorAction Stop; Enable-NetFirewallRule -DisplayGroup '@FirewallAPI.dll,-32752' -ErrorAction Stop; 'فُتحت مشاركة الملفات واكتشاف الشبكة في الجدار' } catch { 'تعذّر ضبط الجدار: ' + $_.Exception.Message }
+foreach ($sv in 'fdrespub','FDResPub','SSDPSRV','upnphost','LanmanWorkstation','LanmanServer') { try { Set-Service $sv -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service $sv -ErrorAction Stop } catch {} }
+'شُغّلت خدمات الشبكة الأساسية'
+try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل خدمة الطباعة' } catch { 'تعذّرت إعادة خدمة الطباعة: ' + $_.Exception.Message }
+'اكتمل إصلاح الخادم'
+"""
+        return ps_stream(say, script, timeout=600)
+
     # ---- OpenVPN (مجاني: OpenVPN Community) — يعمل حين يُحجب L2TP/IPsec
     OVPN_EXE = r"C:\Program Files\OpenVPN\bin\openvpn.exe"
+    OVPN_EXES = [r"C:\Program Files\OpenVPN\bin\openvpn.exe", r"C:\Program Files (x86)\OpenVPN\bin\openvpn.exe"]
+
+    def _ovpn_exe(self) -> str | None:
+        """OpenVPN من المثبّت الرسمي (32 أو 64 بت) قبل أي محاولة تنزيل."""
+        for x in self.OVPN_EXES:
+            if os.path.exists(x):
+                return x
+        return None
 
     def _ovpn_dir(self):
         d = Path(os.environ.get("NETCENTER_DATA") or (Path(os.environ.get("PROGRAMDATA") or Path.home()) / "NetCenter")) / "vpn"
@@ -362,10 +385,12 @@ if ($LASTEXITCODE -ne 0) { throw ('تعذّر الاتصال بالخادم: ' +
         return d
 
     def vpn_connect_ovpn(self, server, config: str, timeout=40):
-        if not os.path.exists(self.OVPN_EXE):
+        exe = self._ovpn_exe()
+        if not exe:
             code, out = ps("winget install -e --id OpenVPNTechnologies.OpenVPN --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; 'OK'",
                            strict=False, timeout=600)
-            if not os.path.exists(self.OVPN_EXE):
+            exe = self._ovpn_exe()
+            if not exe:
                 raise RuntimeError("تعذّر تثبيت OpenVPN تلقائياً — ثبّته من openvpn.net (مجاني) ثم أعد المحاولة")
         self.vpn_disconnect()
         d = self._ovpn_dir()
@@ -375,7 +400,7 @@ if ($LASTEXITCODE -ne 0) { throw ('تعذّر الاتصال بالخادم: ' +
         cfg.write_text(re.sub(r"(?m)^\s*(cipher|data-ciphers)\b.*$", "", config) + extra, encoding="utf-8")
         if logf.exists():
             logf.unlink()
-        self._ovpn = subprocess.Popen([self.OVPN_EXE, "--config", str(cfg), "--log", str(logf)], cwd=str(d),
+        self._ovpn = subprocess.Popen([exe, "--config", str(cfg), "--log", str(logf)], cwd=str(d),
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
         (d / "server.txt").write_text(server)
         t0 = time.time()
@@ -452,6 +477,14 @@ def clean_err(out: str) -> str:
 # ------------------------------------------------------------ demo server (simulation)
 class DemoServer:
     demo = True
+
+    def repair_local(self, say) -> bool:
+        for line in ("تم تنظيف ذاكرة DNS", "تم تجديد عنوان IP", "أُعيد ضبط Winsock", "أصبحت الشبكة «خاصة»",
+                     "فُتحت مشاركة الملفات واكتشاف الشبكة في الجدار", "شُغّلت خدمات الشبكة الأساسية",
+                     "أُعيد تشغيل خدمة الطباعة", "اكتمل إصلاح الخادم"):
+            say(line)
+            time.sleep(0.15)
+        return True
 
     def __init__(self):
         self._shares = [{"name": "Shared", "path": "D:\\YaSSeR-Programs\\NetCenter\\Shared", "desc": "NetCenter", "access": "netshare:Full"},

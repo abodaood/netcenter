@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# دمج محرك OpenVPN (ics-openvpn v0.7.51 — GPLv2) في تطبيق أندرويد.
+# يُستدعى من build.yml بعد `npx cap add android`. عند أي فشل يخرج برمز غير صفري،
+# ويكمل سير العمل بناء التطبيق بدون المحرك (الواجهة تسقط تلقائياً إلى ملف .ovpn).
+set -e
+cd "$(dirname "$0")/../../.."          # → mobile/
+ICS=android/ics-openvpn
+MOD=$ICS/main
+
+echo '== استنساخ ics-openvpn v0.7.51 مع وحداته الفرعية =='
+rm -rf "$ICS"
+git clone --depth 1 --branch v0.7.51 --recurse-submodules --shallow-submodules \
+  https://github.com/schwabe/ics-openvpn.git "$ICS"
+
+echo '== تحويل موديول main من تطبيق إلى مكتبة =='
+python3 - <<'PYEOF'
+import re, pathlib
+p = pathlib.Path('android/ics-openvpn/main/build.gradle.kts')
+s = p.read_text(encoding='utf-8')
+
+def drop(pattern, flags=re.S):
+    global s
+    s2 = re.sub(pattern, '', s, count=1, flags=flags)
+    assert s2 != s, 'لم يُعثر على: ' + pattern[:60]
+    s = s2
+
+s = s.replace('alias(libs.plugins.android.application)', 'id("com.android.library")')
+s = s.replace('alias(libs.plugins.kotlin.android)', 'id("org.jetbrains.kotlin.android")')
+drop(r'\n\s*id\("checkstyle"\)')
+drop(r'fun obtainTestBuildType\(\).*?\n}\n')
+drop(r'\n\s*versionCode = \d+')
+drop(r'\n\s*versionName = "[^"]*"')
+drop(r'\n\s*signingConfigs \{.*?\n    \}\n')
+drop(r'\n\s*testBuildType = obtainTestBuildType\(\)')
+drop(r'\n\s*splits \{.*?\n    \}\n')
+drop(r'\n\s*bundle \{.*?\n    \}\n')
+# buildTypes: بلا توقيع (مكتبة)
+drop(r'\n\s*buildTypes \{.*?\n    \}\n')
+s += '''
+buildTypes {
+    getByName("release") { optimization { enable = false } }
+    getByName("debug") { optimization { enable = false } }
+}
+'''
+# الاعتماديات: فقط ما يحتاجه البديل skeleton (بلا مستودع الإصدارات libs)
+drop(r'\ndependencies \{.*?\n\}\n')
+s += '''
+dependencies {
+    implementation("androidx.annotation:annotation:1.7.0")
+    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.0")
+}
+'''
+drop(r'\nfun DependencyHandler\.uiImplementation.*?\n\}\n')
+assert 'libs.' not in s, 'بقيت إشارات إلى مستودع الإصدارات'
+p.write_text(s, encoding='utf-8')
+print('تم تحويل الموديول إلى مكتبة')
+PYEOF
+
+echo '== ربط المحرك بمشروع أندرويد =='
+python3 - <<'PYEOF'
+import pathlib, re
+# 1) settings.gradle: إدراج الموديول
+sg = pathlib.Path('android/settings.gradle')
+t = sg.read_text(encoding='utf-8')
+if ':openvpn-core' not in t:
+    t += "\ninclude ':openvpn-core'\nproject(':openvpn-core').projectDir = new File('ics-openvpn/main')\n"
+    sg.write_text(t, encoding='utf-8')
+
+# 2) build.gradle الجذري: إضافة إضافة Kotlin للموديول
+bg = pathlib.Path('android/build.gradle')
+t = bg.read_text(encoding='utf-8')
+if 'kotlin-android' not in t and 'kotlin.android' not in t:
+    t = t.replace("id 'com.android.library'", "id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n    id 'com.android.library'", 1)
+    bg.write_text(t, encoding='utf-8')
+
+# 3) app/build.gradle: أبعاد النكهات + jniLibs + الاعتماد على المحرك
+ap = pathlib.Path('android/app/build.gradle')
+t = ap.read_text(encoding='utf-8')
+if 'openvpn-core' not in t:
+    t += """
+android {
+    defaultConfig {
+        missingDimensionStrategy 'implementation', 'skeleton'
+        missingDimensionStrategy 'ovpnimpl', 'ovpn2'
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
+
+dependencies {
+    implementation project(':openvpn-core')
+}
+"""
+    ap.write_text(t, encoding='utf-8')
+
+# 4) variables.gradle: minSdkVersion 24
+vg = pathlib.Path('android/variables.gradle')
+t = vg.read_text(encoding='utf-8')
+t = re.sub(r'minSdkVersion = \d+', 'minSdkVersion = 24', t)
+vg.write_text(t, encoding='utf-8')
+print('تم الربط')
+PYEOF
+
+echo '== تم دمج محرك OpenVPN =='

@@ -1,0 +1,23 @@
+apply plugin: 'com.android.library'
+
+// ملاحظة: محرك OpenVPN (de.blinkt.openvpn، ics-openvpn v0.7.51 GPLv2) يُضاف كموديول
+// :openvpn-core من خطوة البناء (scripts/embed-openvpn.sh). إن تعذّر دمجه يُبنى التطبيق
+// بدونه، ويسقط الاتصال تلقائياً إلى ملف .ovpn + OpenVPN Connect.
+android {
+    namespace "com.netcenter.vpn"
+    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 34
+    defaultConfig {
+        minSdkVersion 24
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 34
+    }
+    lint { abortOnError false }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}

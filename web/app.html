@@ -502,15 +502,33 @@ async function routerSheet(){
    b.querySelectorAll('[data-del]').forEach(x=>x.onclick=async()=>{if(!(await confirmSheet('حذف هذا الراوتر من القائمة؟','تُحذف بياناته المحفوظة فقط، ولا يتغير شيء في الراوتر نفسه.','حذف')))return;try{await api('/api/routers/delete',{body:{id:x.dataset.del}});toast('تم الحذف')}catch(e){toast(e.message)}});
   });
 }
+const FIXLBL={repair:'إصلاح الشبكة',repair_net:'فصل وإعادة وصل',restart_pc:'إعادة تشغيل',ipmap:'عناوين IP',vpn:'اتصال الآن'};
+async function doFix(a){try{
+  if(a.fix==='repair'||a.fix==='repair_net'){const r=await api('/api/repair',{body:{mac:a.mac||'',net:a.fix==='repair_net'}});closeSheet();jobFollow(r.job,'إصلاح الشبكة');return}
+  if(a.fix==='restart_pc'){await api('/api/fleet/cmd',{body:{type:'restart',macs:[a.mac]}});toast('أُرسل أمر إعادة التشغيل — يُنفّذ خلال دقيقتين',4000);return}
+  if(a.fix==='ipmap'){closeSheet();ST.view='devices';ST.dvt='ip';location.hash='devices';render();return}
+  if(a.fix==='vpn'){try{await api('/api/vpn',{body:{action:'connect',target:'pc',ip:a.ip}});closeSheet();toast('تم الاتصال بالـ VPN',4000)}catch(x){closeSheet();ST.view='internet';ST.isub='vpn';location.hash='internet';render()}return}
+ }catch(e){toast(e.message,5000)}}
+async function jobFollow(jid,title){
+ openSheet(`<h2 style="font-size:18px;margin:0 0 10px">${esc(title)}</h2><div id="jSt" class="muted" style="margin-bottom:6px">يعمل…</div><div class="log" id="jLog" style="font-size:13px;max-height:45vh;overflow:auto"></div>`,async bd=>{
+  for(;;){if(!$('#sheet').classList.contains('on')||$('#sheetBody')!==bd)return;
+   try{const J=await api('/api/job/'+jid);bd.querySelector('#jLog').innerHTML=J.log.map(l=>`<div>${esc(l)}</div>`).join('');
+    bd.querySelector('#jLog').scrollTop=1e9;
+    if(!J.running){bd.querySelector('#jSt').innerHTML=J.ok?'<span class="badge g">تم ✓</span>':'<span class="badge r">لم يكتمل — راجع السجل</span>';refresh(true);break}}catch(e){bd.querySelector('#jSt').textContent=e.message;break}
+   await sleep(1200)}
+ });
+}
 async function alertsSheet(){
   let A;try{A=await api('/api/alerts')}catch(e){toast(e.message);return}
   openSheet(`<h2 style="font-size:20px;margin-bottom:10px">التنبيهات</h2>
-   ${A.active.length?A.active.map(a=>`<div class="alertc ${a.level}"><div><b>${esc(a.msg)}</b><span class="muted">${ago(a.t)}</span></div></div>`).join(''):'<div class="alertc g"><b>كل شيء طبيعي — لا تنبيهات الآن</b></div>'}
+   ${A.active.length?A.active.map(a=>`<div class="alertc ${a.level}"><div><b>${esc(a.msg)}</b><span class="muted">${ago(a.t)}</span></div>${a.fix?`<button class="btn sm acc" data-fix="${esc(a.key)}">${FIXLBL[a.fix]||'إصلاح'}</button>`:''}</div>`).join(''):'<div class="alertc g"><b>كل شيء طبيعي — لا تنبيهات الآن</b></div>'}
    ${A.check&&A.check.t?`<p class="muted">آخر فحص سرعة: <b class="num">${A.check.mbps??'–'}</b> ميجابت/ث · ${ago(A.check.t)}</p>`:''}
-   <div class="btns"><button class="btn soft" id="aNow" style="flex:1">${ic('bolt',18)} فحص السرعة الآن</button><button class="btn soft" id="aSet" style="flex:1">إعدادات التنبيه</button></div>
+   <div class="btns"><button class="btn soft" id="aNow" style="flex:1">${ic('bolt',18)} فحص السرعة الآن</button><button class="btn soft" id="aDiag" style="flex:1">${ic('pulse',18)} تشخيص الأعطال الآن</button><button class="btn soft" id="aSet" style="flex:1">إعدادات التنبيه</button></div>
    <h3 style="font-size:15px;margin:18px 0 4px">السجل</h3>${A.log.slice(0,15).map(x=>`<div class="ev"><time>${new Date(x.t*1000).toLocaleString('ar-SA-u-nu-latn',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'})}</time><span>${esc(x.m)}</span></div>`).join('')||'<p class="muted">لا يوجد.</p>'}`,
   b=>{b.querySelector('#aNow').onclick=async e=>{e.target.disabled=true;e.target.textContent='يقيس…';try{const r=await api('/api/alerts/check',{body:{}});toast('السرعة: '+(r.check.mbps??'تعذّر القياس')+' ميجابت/ث');refresh(true);alertsSheet()}catch(err){toast(err.message)}};
-   b.querySelector('#aSet').onclick=()=>{closeSheet();location.hash='more';setTimeout(()=>document.getElementById('alertsCard')?.scrollIntoView({behavior:'smooth'}),400)}});
+   b.querySelector('#aSet').onclick=()=>{closeSheet();location.hash='more';setTimeout(()=>document.getElementById('alertsCard')?.scrollIntoView({behavior:'smooth'}),400)};
+   b.querySelectorAll('[data-fix]').forEach(x=>x.onclick=()=>doFix(A.active.find(a=>a.key===x.dataset.fix)||{}));
+   b.querySelector('#aDiag').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;btn.textContent='يفحص الشبكة…';try{const r=await api('/api/health/check',{body:{}});closeSheet();alertsSheet()}catch(x){toast(x.message)}btn.disabled=false;btn.textContent='تشخيص الأعطال الآن'}});
 }
 
 /* ============================================================ views */
@@ -551,9 +569,10 @@ V.home={
  update(){
   const S=ST.status&&ST.status.status;if(!S)return;const C=caps();
   const AL=ST.status.alerts||[],NR=ST.status.new_router;
-  $('#hAlerts').innerHTML=AL.map(a=>`<div class="alertc ${a.level}"><div><b>${esc(a.msg)}</b><span class="muted">${ago(a.t)}</span></div><button class="x" data-k="${esc(a.key)}" aria-label="إخفاء">×</button></div>`).join('')+
+  $('#hAlerts').innerHTML=AL.map(a=>`<div class="alertc ${a.level}"><div><b>${esc(a.msg)}</b><span class="muted">${ago(a.t)}</span></div>${a.fix?`<button class="btn sm acc" data-fix="${esc(a.key)}">${FIXLBL[a.fix]||'إصلاح'}</button>`:''}<button class="x" data-k="${esc(a.key)}" aria-label="إخفاء">×</button></div>`).join('')+
    (NR?`<div class="alertc g"><div><b>اكتُشف راوتر جديد: ${esc(NR.label)}</b><span class="num">${esc(NR.ip)}</span></div><button class="btn sm acc" id="hNR">ربطه</button></div>`:'');
   $('#hAlerts').querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>api('/api/alerts/dismiss',{body:{key:x.dataset.k}}).then(()=>refresh(true)));
+  $('#hAlerts').querySelectorAll('[data-fix]').forEach(x=>x.onclick=()=>doFix(AL.find(a=>a.key===x.dataset.fix)||{}));
   const nb=$('#hNR');if(nb)nb.onclick=showSetup;
   const HP=(ST.hist||[]).filter(h=>h.dl!=null),pk=HP.length?Math.max(...HP.map(h=>h.dl)):null,av=HP.length?HP.reduce((a,h)=>a+h.dl,0)/HP.length:null;
   $('#kPeak').textContent=pk!=null?pk.toFixed(0):'–';$('#kAvg').textContent=av!=null?av.toFixed(1):'–';
@@ -635,6 +654,7 @@ V.devices={
   <div id="dvIp" class="${ST.dvt==='ip'?'':'hide'}"><p class="muted">جارٍ القراءة…</p></div><div id="dvList" class="${ST.dvt==='ip'?'hide':''}">
   <div class="search">${ic('search',20)}<input id="dq" placeholder="ابحث بالاسم أو IP أو MAC" value="${esc(ST.q)}" autocomplete="off"></div>
   <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dScanAll" style="flex:1">${ic('pulse',18)} فحص اتصال الكل</button><button class="btn soft" id="dLan" style="flex:1">${ic('search',18)} مسح الشبكة</button></div>
+  <div class="btns" style="margin-bottom:12px"><button class="btn soft" id="dHealth" style="flex:1">${ic('bolt',18)} تشخيص الأعطال</button><button class="btn soft" id="dRepairAll" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button></div>
   <div class="seg" id="dfil" style="margin-bottom:12px">${[['all','الكل'],['on','متصل'],['blocked','محظور'],['new','جديد'],['scanned','من المسح'],['wifi24','2.4 غيغاهرتز']].map(([k,l])=>`<button data-f="${k}" class="${ST.filter===k?'on':''}">${l}</button>`).join('')}</div>
   <div class="card" style="padding:6px"><div class="dlist" id="dl"></div></div>
   <div id="dCapNote"></div></div>`,
@@ -647,6 +667,9 @@ V.devices={
     for(const d of L){try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk[d.ip]=r;if(r.online)on++}catch(err){}n++;b.textContent=`يفحص ${n}/${L.length}…`;V.devices.update()}
     b.disabled=false;b.innerHTML=ic('pulse',18)+' فحص اتصال الكل';toast(`متصل ${on} من ${L.length}`)};
   $('#dfil').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.filter=b.dataset.f;document.querySelectorAll('#dfil button').forEach(x=>x.classList.toggle('on',x===b));V.devices.update()};
+  $('#dHealth').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='يفحص الشبكة…';try{await api('/api/health/check',{body:{}});alertsSheet()}catch(x){toast(x.message)}b.disabled=false;b.innerHTML=ic('bolt',18)+' تشخيص الأعطال'};
+  $('#dRepairAll').onclick=async()=>{if(!(await confirmSheet('إصلاح الشبكة كلها؟','يُصلح الخادم، ويرسل الإصلاح لكل جهاز عليه العميل، ويعيد حجز عناوين IP، ويفصل كل جهاز 5 ثوانٍ ويعيد وصله. الأجهزة المحظورة (يدوي أو بجدول) لا تُمس.','إصلاح الكل')))return;
+    try{const r=await api('/api/repair',{body:{all:true}});jobFollow(r.job,'إصلاح الشبكة — كل الأجهزة')}catch(e){toast(e.message,4000)}};
  },
  update(){
   const el=$('#dl');if(!el)return;const q=ST.q.trim().toLowerCase();
@@ -670,7 +693,7 @@ function devSheet(mac){
      <div class="row"><span class="k">اسم الجهاز الأصلي</span><b style="font-size:14px">${esc(d.name||'–')}</b></div>
      <div class="row"><span class="k">الشركة المصنّعة</span><b style="font-size:14px">${esc(d.vendor||'–')}</b></div>
      <div class="row"><span class="k">أول ظهور</span><b style="font-size:14px">${ago(d.first)}</b></div></div>
-   <div class="btns"><button class="btn soft" id="sChk" style="flex:1" ${d.ip?'':'disabled'}>${ic('pulse',18)} فحص الاتصال</button>${d.kind==='pc'&&d.mac&&d.mac!=='SELF'?`<button class="btn soft" id="sWol" style="flex:1">${ic('power',18)} تشغيل عن بعد</button>`:''}</div><div id="sChkR" style="margin:8px 0 4px"></div>
+   <div class="btns"><button class="btn soft" id="sChk" style="flex:1" ${d.ip?'':'disabled'}>${ic('pulse',18)} فحص الاتصال</button><button class="btn soft" id="sRep" style="flex:1">${ic('gear',18)} إصلاح الشبكة</button>${d.kind==='pc'&&d.mac&&d.mac!=='SELF'?`<button class="btn soft" id="sWol" style="flex:1">${ic('power',18)} تشغيل عن بعد</button>`:''}</div><div id="sChkR" style="margin:8px 0 4px"></div>
    <label class="f" for="sAlias">اسم مخصص</label><input id="sAlias" value="${esc(d.alias||'')}" placeholder="مثلاً: جهاز المعمل 1">
    <label class="f" for="sKind">النوع</label><select id="sKind">${Object.entries(KIND).map(([k,l])=>`<option value="${k}" ${d.kind===k?'selected':''}>${l}</option>`).join('')}</select>
    <button class="btn soft wide" id="sSave" style="margin-top:10px">حفظ الاسم والنوع</button>
@@ -691,6 +714,7 @@ function devSheet(mac){
    const lb=b.querySelector('#sLim');if(lb)lb.onclick=async()=>{try{await api('/api/devices/limit',{body:{mac:d.mac,ip:d.ip,name:devName(d),down:b.querySelector('#sLd').value,up:b.querySelector('#sLu').value}});toast('تم تطبيق حد السرعة');ST._dt=0}catch(e){toast(e.message)}};
    const wb=b.querySelector('#sWol');if(wb)wb.onclick=async()=>{try{await api('/api/wol',{body:{mac:d.mac}});toast('أُرسل أمر التشغيل — يعمل إذا كانت خاصية Wake-on-LAN مفعّلة في الجهاز',5000)}catch(e){toast(e.message)}};
    b.querySelector('#sChk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk=ST.chk||{};ST.chk[d.ip]=r;showChk(r)}catch(err){toast(err.message)}btn.disabled=false};
+   b.querySelector('#sRep').onclick=async()=>{try{const r=await api('/api/repair',{body:{mac:d.mac}});jobFollow(r.job,'إصلاح الشبكة — '+devName(d))}catch(e){toast(e.message,4000)}};
    b.querySelector('#sSave').onclick=async()=>{try{await api('/api/devices/meta',{body:{mac,alias:$('#sAlias').value.trim(),kind:$('#sKind').value}});Object.assign(d,{alias:$('#sAlias').value.trim(),kind:$('#sKind').value});toast('تم الحفظ');closeSheet();update()}catch(e){toast(e.message)}};
    b.querySelector('#sIpSave').onclick=async()=>{try{const r=await api('/api/ipmap',{body:{items:[{mac,ip:$('#sIp').value.trim(),name:devName(d),router:caps().static!==false,device:true}]}});if(r.problems&&r.problems.length)throw new Error(r.problems.join('، '));toast('تم حفظ العنوان — يُطبّق خلال دقيقتين أو عند إعادة اتصال الجهاز',4500);closeSheet();refresh(true)}catch(e){toast(e.message,4000)}};
    const del=b.querySelector('#sIpDel');if(del)del.onclick=async()=>{try{await api('/api/ipmap',{body:{items:[{mac,ip:''}]}});toast('رجع العنوان للتلقائي');closeSheet();refresh(true)}catch(e){toast(e.message)}};
@@ -722,9 +746,6 @@ async function ipPlanSheet(){
 
 function showISub(){const k=ST.isub||'signal';$('#isig').classList.toggle('hide',k!=='signal');const el=$('#iother');if(k==='signal'){el.innerHTML='';return}el.innerHTML='<p class="muted">جارٍ القراءة…</p>';ISUB[k](el).catch(e=>{if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`})}
 const msC=ms=>ms==null?'var(--red)':ms<60?'var(--acc)':ms<150?'var(--amb)':'var(--red)';
-const fmtGB=b=>!b?'0':b>=1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(0)+' MB';
-function printCards(list,prof,net){const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة للطباعة');return}
- w.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>كروت الإنترنت</title><style>body{font-family:Tahoma,Arial;margin:10mm}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}.c{border:1.5px dashed #333;border-radius:3mm;padding:3mm;text-align:center;break-inside:avoid}.n{font:700 15pt monospace;letter-spacing:1px}.t{font-size:9pt;color:#444}h1{font-size:12pt}</style></head><body><h1>${esc(net||'شبكة الإنترنت')} — ${esc(prof||'')}</h1><div class="g">${list.map(u=>`<div class="c"><div class="t">اسم المستخدم</div><div class="n">${esc(u.name)}</div><div class="t">كلمة المرور</div><div class="n">${esc(u.password)}</div></div>`).join('')}</div><script>onload=()=>print()<\/script></body></html>`);w.document.close()}
 const ISUB={
  async vpn(el){
   const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
@@ -747,30 +768,44 @@ const ISUB={
   $('#vR').onclick=async e=>{e.currentTarget.disabled=true;await api('/api/vpn?refresh=1');ISUB.vpn(el)};
   const off=$('#vOff');if(off)off.onclick=async()=>{off.disabled=true;try{await api('/api/vpn',{body:{action:'disconnect',target:st.target}});toast('تم الفصل');ISUB.vpn(el)}catch(x){toast(x.message);off.disabled=false}};
  },
- async cafe(el){
-  if(!caps().limits&&!caps().hotspot){el.innerHTML=`<div class="card"><h2>${ic('users',20)} نت كافيه</h2><p class="muted">إدارة الكروت والباقات والجلسات وحدود السرعة متاحة مع راوترات <b>MikroTik</b> (منفذ API 8728 مفعّل). أضف راوتر MikroTik من زر الراوتر أعلى الشاشة.</p></div>`;return}
-  const H=await api('/api/hotspot');
-  if(!H.enabled){el.innerHTML=`<div class="card"><h2>${ic('users',20)} نت كافيه</h2><p class="muted">حدود السرعة لكل جهاز تعمل الآن من صفحة الجهاز. لتفعيل الكروت: شغّل Hotspot في MikroTik (IP ← Hotspot ← Setup).</p></div>`;return}
-  const unused=H.users.filter(u=>!u.bytes&&(!u.uptime||u.uptime==='0s'));
-  el.innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:14px"><div class="kpi"><b class="num">${H.active.length}</b><small>جلسة نشطة</small></div><div class="kpi"><b class="num">${H.users.length}</b><small>مستخدم/كرت</small></div><div class="kpi"><b class="num">${unused.length}</b><small>كرت غير مستخدم</small></div><div class="kpi"><b class="num">${H.profiles.length}</b><small>باقة</small></div></div>
-  <div class="card"><h2>${ic('qr',20)} إنشاء كروت</h2>
-   <div class="grid2"><div><label class="f" for="cN">العدد</label><input id="cN" class="num" inputmode="numeric" value="20"></div>
-   <div><label class="f" for="cP">الباقة</label><select id="cP">${H.profiles.map(p=>`<option>${esc(p.name)}</option>`).join('')}</select></div>
-   <div><label class="f" for="cH">المدة (ساعات)</label><input id="cH" class="num" inputmode="decimal" placeholder="بلا حد" value="1"></div>
-   <div><label class="f" for="cG">الاستهلاك (GB)</label><input id="cG" class="num" inputmode="decimal" placeholder="بلا حد"></div></div>
-   <button class="btn acc wide" id="cMk" style="margin-top:12px">إنشاء وطباعة</button></div>
-  <div class="card"><h2>${ic('pulse',20)} الجلسات النشطة</h2>${H.active.length?H.active.map(a=>`<div class="row"><div style="flex:1"><b class="num">${esc(a.user)}</b> <span class="muted num">${esc(a.ip)}</span><div class="muted" style="font-size:13px">${esc(a.uptime)} · متبقٍ ${esc(a.left||'∞')} · ${fmtGB(a.bytes)}</div></div><button class="btn sm red" data-k="${esc(a.id)}" data-u="${esc(a.user)}">قطع</button></div>`).join(''):'<p class="muted">لا أحد متصل الآن</p>'}</div>
-  <div class="card"><h2>${ic('users',20)} المستخدمون والكروت <span class="r"><button class="btn sm soft" id="cPr">طباعة غير المستخدمة</button> <button class="btn sm soft" id="cDl">حذف المنتهية</button></span></h2>
-   <div style="max-height:360px;overflow:auto">${H.users.map(u=>`<div class="row"><div style="flex:1"><b class="num">${esc(u.name)}</b> <span class="muted">${esc(u.profile)}</span><div class="muted" style="font-size:13px">استُخدم ${esc(u.uptime||'0s')}${u.limit_uptime?' من '+esc(u.limit_uptime):''} · ${fmtGB(u.bytes)}</div></div></div>`).join('')||'<p class="muted">لا مستخدمين</p>'}</div></div>
-  <div class="card"><h2>${ic('gear',20)} باقة جديدة</h2><div class="grid2"><div><label class="f" for="pN">الاسم</label><input id="pN" placeholder="ساعتين-8M"></div><div><label class="f" for="pS">أجهزة لكل كرت</label><input id="pS" class="num" value="1"></div>
-   <div><label class="f" for="pD">تنزيل (ميجابت)</label><input id="pD" class="num" inputmode="decimal" placeholder="8"></div><div><label class="f" for="pU">رفع (ميجابت)</label><input id="pU" class="num" inputmode="decimal" placeholder="2"></div></div>
-   <button class="btn soft wide" id="pAdd" style="margin-top:12px">إضافة الباقة</button></div>`;
-  const re=()=>ISUB.cafe(el);
-  el.querySelector('#cMk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/hotspot',{body:{action:'add',count:el.querySelector('#cN').value,profile:el.querySelector('#cP').value,hours:el.querySelector('#cH').value,gb:el.querySelector('#cG').value}});printCards(r.made,el.querySelector('#cP').value);toast(`أُنشئ ${r.made.length} كرت`);re()}catch(x){toast(x.message);btn.disabled=false}};
-  el.querySelector('#cPr').onclick=()=>unused.length?printCards(unused,'كروت غير مستخدمة'):toast('لا توجد كروت غير مستخدمة');
-  el.querySelector('#cDl').onclick=async()=>{const ex=H.users.filter(u=>u.limit_uptime&&u.uptime===u.limit_uptime);if(!ex.length)return toast('لا توجد كروت منتهية');await api('/api/hotspot',{body:{action:'remove',ids:ex.map(u=>u.id)}});toast(`حُذف ${ex.length}`);re()};
-  el.querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{await api('/api/hotspot',{body:{action:'kick',id:b.dataset.k,user:b.dataset.u}});toast('تم قطع الجلسة');re()});
-  el.querySelector('#pAdd').onclick=async()=>{try{await api('/api/hotspot',{body:{action:'profile',name:el.querySelector('#pN').value,down:el.querySelector('#pD').value,up:el.querySelector('#pU').value,shared:el.querySelector('#pS').value}});toast('أُضيفت الباقة');re()}catch(x){toast(x.message)}};
+ async schedule(el){
+  const R=await api('/api/schedule');
+  if(!R.supported){el.innerHTML=`<div class="card"><h2>${ic('list',20)} جدول الاستخدام</h2><p class="muted">جدولة استخدام الأجهزة متاحة مع راوترات <b>هواوي</b> و<b>MikroTik</b>. هذا الراوتر لا يدعم حظر الأجهزة برمجياً.</p></div>`;return}
+  const DAYS=['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+  const devs=(ST.devices||[]).filter(d=>d.mac&&d.mac!=='SELF');
+  const fmtU=u=>u&&u*1000>Date.now()?new Date(u*1000).toLocaleTimeString('ar-SA-u-nu-latn',{hour:'2-digit',minute:'2-digit'}):'';
+  el.innerHTML=`
+   ${R.router_clock?`<div class="card"><div class="row"><span class="k">ساعة الراوتر</span><b class="num">${esc(R.router_clock.time)} · ${esc(R.router_clock.date)}</b></div><div class="row"><span class="k">ساعة الخادم</span><b class="num">${esc(R.server_time)}</b></div><p class="muted" style="margin:6px 0 0">في MikroTik يعمل الجدول داخل الراوتر نفسه بتوقيته، حتى مع إغلاق البرنامج — إن اختلفت الساعتان فصحّح وقت الراوتر.</p></div>`:''}
+   <div class="card"><h2>${ic('list',20)} جدول جديد</h2>
+    <p class="muted" style="margin:-4px 0 10px">يُسمح بالإنترنت <b>داخل</b> الوقت المحدد فقط، ويُحجب الجهاز خارجه تلقائياً. الحظر المجدول منفصل عن الحظر اليدوي — لا يلغي أحدهما الآخر.</p>
+    <label class="f">الأجهزة</label>
+    <div id="scD" style="max-height:180px;overflow:auto;border:1px solid var(--card2);border-radius:12px;padding:4px 10px">${devs.map(d=>`<label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" value="${esc(d.mac)}"><span style="flex:1">${esc(devName(d))}</span><span class="num muted" style="font-size:13px">${esc(d.ip||'')}</span></label>`).join('')||'<p class="muted">لا توجد أجهزة بعد.</p>'}</div>
+    <div class="grid2" style="margin-top:10px"><div><label class="f" for="scS">يسمح من</label><input id="scS" type="time" value="14:00"></div>
+    <div><label class="f" for="scE">إلى</label><input id="scE" type="time" value="20:00"></div></div>
+    <label class="f" style="margin-top:10px">الأيام (بلا اختيار = كل الأيام)</label>
+    <div class="seg" id="scW" style="flex-wrap:wrap">${DAYS.map((d,i)=>`<button data-d="${i}">${d.slice(0,6)}</button>`).join('')}</div>
+    <button class="btn acc wide" id="scGo" style="margin-top:14px">حفظ الجدول</button></div>
+   <div class="card"><h2>${ic('check',20)} الجداول الحالية <span class="r">${R.schedules.length}</span></h2>
+    ${R.schedules.length?R.schedules.map(sc=>`<div class="trow static"><span class="ico">${ic('bolt',18)}</span>
+      <div class="tc1"><b class="num">${esc(sc.start)} – ${esc(sc.end)}</b><small>${sc.names.map(esc).join('، ')}</small>
+       <small>${sc.enabled?'':'<span class="badge">موقّف</span> '}${sc.blocking?'<span class="badge r">محظور الآن</span>':'<span class="badge g">مسموح الآن</span>'}${fmtU(sc.except_until)?' <span class="badge a">استثناء حتى '+fmtU(sc.except_until)+'</span>':''}<br>${sc.days.length?sc.days.map(d=>DAYS[d]).join(' · '):'كل الأيام'}</small></div>
+      <button class="btn sm soft" data-x="${esc(sc.id)}">استثناء</button><button class="btn sm soft" data-t="${esc(sc.id)}">${sc.enabled?'إيقاف':'تفعيل'}</button><button class="btn sm ghost" data-r="${esc(sc.id)}">حذف</button></div>`).join(''):'<p class="muted">لا توجد جداول بعد — أنشئ واحداً بالأعلى.</p>'}
+   </div>
+   ${R.router_family==='huawei'?'<div class="alertc a" style="font-size:13px">راوتر هواوي يسمح بـ 16 جهازاً كحد أقصى في قائمة الحظر (يدوي + مجدول معاً) — يصلك تنبيه عند الاقتراب من الحد.</div>':''}
+   ${R.router_family==='mikrotik'?'<div class="alertc g" style="font-size:13px">الجداول تُحفظ داخل الراوتر وتستمر بالعمل حتى مع إغلاق البرنامج أو إطفاء الخادم.</div>':''}`;
+  el.querySelector('#scW').onclick=e=>{const b=e.target.closest('button');if(b)b.classList.toggle('on')};
+  const re=()=>ISUB.schedule(el);
+  el.querySelector('#scGo').onclick=async e=>{const btn=e.currentTarget;
+    const macs=[...el.querySelectorAll('#scD input:checked')].map(x=>x.value);
+    if(!macs.length)return toast('اختر جهازاً واحداً على الأقل');
+    const days=[...el.querySelectorAll('#scW button.on')].map(x=>+x.dataset.d);
+    btn.disabled=true;
+    try{await api('/api/schedule',{body:{action:'save',schedule:{macs,start:el.querySelector('#scS').value,end:el.querySelector('#scE').value,days,enabled:true}}});toast('حُفظ الجدول — يُطبَّق فوراً');re()}catch(x){toast(x.message,4000);btn.disabled=false}};
+  el.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{openSheet(`<h2 style="font-size:17px;margin:0 0 8px">استثناء مؤقت</h2><p class="muted">يسمح لأجهزة هذا الجدول بالإنترنت مؤقتاً ثم يعود الحظر تلقائياً.</p>
+    <div class="g2"><button class="btn soft" data-m="30">30 دقيقة</button><button class="btn soft" data-m="60">ساعة</button><button class="btn soft" data-m="120">ساعتان</button><button class="btn soft" data-m="360">6 ساعات</button></div>`,s2=>{
+    s2.querySelectorAll('[data-m]').forEach(x=>x.onclick=async()=>{try{await api('/api/schedule',{body:{action:'except',id:b.dataset.x,minutes:+x.dataset.m}});closeSheet();toast('سُمح مؤقتاً — يعود الجدول تلقائياً');re()}catch(e){toast(e.message)}})})});
+  el.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{try{await api('/api/schedule',{body:{action:'toggle',id:b.dataset.t,enabled:b.textContent.trim()==='تفعيل'}});re()}catch(e){toast(e.message)}});
+  el.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{if(!(await confirmSheet('حذف هذا الجدول؟','يفك الحظر المجدول عن أجهزته فوراً (الحظر اليدوي يبقى).','حذف')))return;try{await api('/api/schedule',{body:{action:'delete',id:b.dataset.r}});toast('حُذف');re()}catch(e){toast(e.message)}});
  },
  async web(el){
   el.innerHTML=`<div class="card"><h2>${ic('internet',20)} اتصالك بالإنترنت</h2><div id="wPub" class="muted">يقيس…</div></div>
@@ -1026,7 +1061,16 @@ function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
    </div><div id="vMsg" class="muted" style="margin-top:8px"></div>`,s=>{
    s.querySelector('#vS').onchange=e=>sv=c.servers[+e.target.value];
    s.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const t=b.dataset.t,m=s.querySelector('#vMsg');
-     if(t==='phone'){location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;m.innerHTML='نُزّل الملف. ثبّت تطبيق <b>OpenVPN Connect</b> المجاني (App Store / Google Play) ← افتح الملف به ← اتصال. إن طلب اسم مستخدم وكلمة مرور فكلاهما <b class="num">vpn</b>.';return}
+     if(t==='phone'){
+      const isAndroidApp=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()&&Capacitor.getPlatform&&Capacitor.getPlatform()==='android'&&Capacitor.registerPlugin);
+      if(isAndroidApp){m.textContent='يتصل بالـ VPN مباشرة…';
+       try{const cfg=await (await fetch(`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`)).text();
+        const r=await Capacitor.registerPlugin('NetCenterVpn').connect({config:cfg,username:'vpn',password:'vpn'});
+        if(r&&r.ok===false)throw new Error(r.error||'فشل الاتصال');
+        m.innerHTML='أُرسل طلب الاتصال — وافق على نافذة «طلب اتصال VPN» في أول مرة، وحالة الاتصال تظهر في الإشعارات.';return}
+       catch(x){m.innerHTML='الاتصال المباشر تعذّر ('+esc(String(x.message||x))+') — نُزّل ملف الاتصال بدلاً منه: ثبّت <b>OpenVPN Connect</b> المجاني وافتح الملف به.';
+        location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;return}}
+      location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;m.innerHTML='نُزّل الملف. ثبّت تطبيق <b>OpenVPN Connect</b> المجاني (App Store / Google Play) ← افتح الملف به ← اتصال. إن طلب اسم مستخدم وكلمة مرور فكلاهما <b class="num">vpn</b>.';return}
      if(t==='router'&&!(await confirmSheet('تشغيل VPN على الراوتر؟','كل أجهزة الشبكة ستمر عبر خادم '+c.name+'، وقد تنخفض السرعة كثيراً. يمكنك الفصل في أي وقت.','تشغيل')))return;
      s.querySelectorAll('[data-t]').forEach(x=>x.disabled=true);m.textContent=t==='pc'?'يتصل… (أول مرة حتى دقيقتين لتثبيت OpenVPN)':'يتصل… (حتى 30 ثانية)';
      try{await api('/api/vpn',{body:{action:'connect',target:t,ip:sv.ip,host:sv.host,country:c.name}});closeSheet();toast('تم الاتصال بـ '+c.name,4000);ISUB.vpn(el)}
@@ -1067,11 +1111,13 @@ function pcSheet(a){if(!a)return;
    ${(a.printers||[]).length?`<h3 class="h3">الطابعات على الجهاز</h3><p class="muted" style="margin:0">${a.printers.map(p=>esc(p.name)).join(' · ')}</p>`:''}
    <h3 class="h3">أوامر</h3>
    <div class="g2"><button class="btn soft" data-c="restart">${ic('power',16)} إعادة تشغيل</button><button class="btn soft" data-c="shutdown">إيقاف تشغيل</button><button class="btn soft" data-c="flushdns">تحديث الشبكة</button><button class="btn soft" data-c="apply">إعادة تطبيق الإعدادات</button></div>
+   <button class="btn soft wide" id="pcRep" style="margin-top:8px">${ic('gear',16)} إصلاح الشبكة (عميل + راوتر)</button>
    <div class="frow" style="margin-top:8px"><input id="pcN" dir="ltr" class="num" placeholder="اسم جديد للجهاز" maxlength="15" style="text-transform:uppercase"><button class="btn soft" id="pcRn">تغيير الاسم</button></div>
    <button class="btn sm ghost" id="pcX" style="margin-top:12px;color:var(--red)">إزالة من القائمة</button>`,s=>{
    s.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{const c=b.dataset.c;if((c==='restart'||c==='shutdown')&&!(await confirmSheet(b.textContent.trim()+' '+(a.host||'')+'؟','يظهر للمستخدم تنبيه، ويُنفّذ بعد دقيقة.',b.textContent.trim())))return;
      try{await api('/api/fleet/cmd',{body:{type:c,macs:[a.mac]}});toast('أُرسل الأمر — يُنفّذ خلال دقيقتين');closeSheet()}catch(e){toast(e.message)}});
    s.querySelector('#pcRn').onclick=async()=>{try{await api('/api/fleet/cmd',{body:{type:'rename',macs:[a.mac],name:s.querySelector('#pcN').value}});toast('أُرسل — يلزم إعادة تشغيل الجهاز');closeSheet()}catch(e){toast(e.message)}};
+   s.querySelector('#pcRep').onclick=async()=>{try{const r=await api('/api/repair',{body:{mac:a.mac}});jobFollow(r.job,'إصلاح الشبكة — '+(a.host||a.mac))}catch(e){toast(e.message,4000)}};
    s.querySelector('#pcX').onclick=async()=>{await api('/api/workgroup/forget',{body:{mac:a.mac}});closeSheet();loadSub()};
   });
 }
@@ -1122,7 +1168,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['cafe','نت كافيه'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
+const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">
