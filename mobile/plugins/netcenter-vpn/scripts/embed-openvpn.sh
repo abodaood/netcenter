@@ -27,6 +27,9 @@ def drop(pattern, flags=re.S):
 # مكتبة بدل تطبيق
 s = s.replace('ApplicationVariant', 'LibraryVariant')
 s = s.replace('android.applicationVariants.all', 'android.libraryVariants.all')
+# AGP 8.2 يعطّل BuildConfig في المكتبات افتراضياً
+s = s.replace('buildFeatures {\n        aidl = true\n    }', 'buildFeatures {\n        aidl = true\n        buildConfig = true\n    }')
+assert 'buildConfig = true' in s
 s = s.replace('alias(libs.plugins.android.application)', 'id("com.android.library")')
 s = s.replace('alias(libs.plugins.kotlin.android)', 'id("org.jetbrains.kotlin.android")')
 drop(r'\n    id\("checkstyle"\)')
