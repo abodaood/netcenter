@@ -124,6 +124,7 @@ jobs:
 
   release:
     needs: [windows, android]
+    if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
