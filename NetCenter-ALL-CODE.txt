@@ -1,4 +1,4 @@
-مركز الشبكة NetCenter 7.3.2 — كل الأكواد في ملف واحد
+مركز الشبكة NetCenter 7.4.0 — كل الأكواد في ملف واحد
 ======================================================================
 
 قائمة الملفات:
@@ -428,7 +428,7 @@ data-ciphers-fallback AES-128-CBC
 import base64
 import json
 
-AGENT_VERSION = "7.3.2"
+AGENT_VERSION = "7.4"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -848,7 +848,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.3.2"
+VERSION = "7.4.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1605,7 +1605,9 @@ def restore_auto(why=""):
 
 
 # ---------- band scan (runs on the server; the page may close)
-def run_scan(bands: list[int], fast: float = 1.0):
+COMMON_SA = [1, 3, 7, 8, 20, 28, 38, 40, 41, 42]
+
+def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n: int = 3):
     sc = S.scan
     sc.update(running=True, abort=False, progress=0, status="بدء الفحص…", results=[], bands=bands)
     start_mask = None
@@ -1662,12 +1664,35 @@ def run_scan(bands: list[int], fast: float = 1.0):
         sc["progress"] = 100
     except Exception as e:
         sc["status"] = "توقف: " + friendly_err(e)
-    try:
-        S.router.set_lte_mask(start_mask or orig_mask())
-    except Exception:
-        pass
+    locked_now = ""
+    if auto_lock and not sc["abort"]:
+        good = sorted((r for r in sc["results"] if r.get("ok")), key=lambda r: -(r.get("score") or 0))
+        best = [r["band"] for r in good[:max(1, min(5, top_n))]]
+        if best:
+            try:
+                S.router.set_lte_mask(R.mask_from_bands(best))
+                CFG["locked"] = best
+                CFG["enforce"] = True
+                save_active_profile()
+                locked_now = " + ".join(f"B{b}" for b in best)
+                log("الفحص التلقائي: قُفل على " + locked_now + " مع التثبيت الدائم")
+            except Exception as e:
+                sc["status"] = "انتهى الفحص لكن تعذّر القفل: " + friendly_err(e)
+                log("الفحص التلقائي: تعذّر القفل — " + str(e)[:120])
+    if not locked_now:
+        try:
+            S.router.set_lte_mask(start_mask or orig_mask())
+        except Exception:
+            pass
     sc["running"] = False
-    sc["status"] = "تم الإيقاف — رجع الراوتر لوضعه" if sc["abort"] else "انتهى الفحص — رجع الراوتر لوضعه، اختر الآن"
+    if sc["abort"]:
+        sc["status"] = "تم الإيقاف — رجع الراوتر لوضعه"
+    elif locked_now:
+        sc["status"] = "انتهى الفحص وقُفل تلقائياً على " + locked_now + " (التثبيت الدائم مفعّل)"
+    elif auto_lock:
+        sc["status"] = sc["status"] if "تعذّر" in sc["status"] else "انتهى الفحص — لا يوجد تردد صالح للقفل، رجع الراوتر لوضعه"
+    else:
+        sc["status"] = "انتهى الفحص — رجع الراوتر لوضعه، اختر الآن"
     log("انتهى فحص الترددات")
 
 
@@ -2161,12 +2186,18 @@ def api_scan():
         return jsonify(ok=True)
     if S.scan["running"]:
         return jsonify(error="busy", message="الفحص يعمل الآن"), 409
+    auto_lock = bool(j.get("auto_lock"))
+    top_n = int(j.get("top_n") or 3)
     bands = [int(b) for b in j.get("bands", []) if int(b) in S.allowed]
+    if j.get("all"):
+        bands = list(S.allowed)
+    if auto_lock and not bands:
+        bands = [b for b in COMMON_SA if b in S.allowed] or list(S.allowed)
     if not bands:
         return jsonify(error="bands", message="اختر تردداً واحداً على الأقل"), 400
     fast = 8.0 if CFG.get("router_url") == "demo" else 1.0
-    threading.Thread(target=run_scan, args=(bands, fast), daemon=True).start()
-    return jsonify(ok=True)
+    threading.Thread(target=run_scan, args=(bands, fast, auto_lock, top_n), daemon=True).start()
+    return jsonify(ok=True, bands=bands)
 
 
 @app.post("/api/enforce")
@@ -6799,12 +6830,12 @@ jobs:
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
 
-      - name: Python edition zip (NetCenter-Python-7.3.2.zip)
+      - name: Python edition zip (NetCenter-Python-7.4.0.zip)
         shell: pwsh
         run: |
           New-Item -ItemType Directory staging | Out-Null
           Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
-          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.3.2.zip
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.4.0.zip
           Remove-Item staging -Recurse -Force
 
       - name: Installer (Inno Setup)
@@ -6812,9 +6843,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.3.2'
+          $env:NC_VERSION = '7.4.0'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.3.2.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.4.0.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -6847,7 +6878,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 732/; s/versionName "1.0"/versionName "7.3.2"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 740/; s/versionName "1.0"/versionName "7.4.0"/' android/app/build.gradle
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
@@ -6865,13 +6896,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.3.2.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.4.0.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.3.2.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.4.0.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.3.2.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.4.0.apk }
 
   release:
     needs: [windows, android]
@@ -6888,11 +6919,11 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.3.2**
-            - `NetCenter-Setup-7.3.2.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
-            - `NetCenter-Portable-7.3.2.zip` — نسخة بدون تثبيت.
-            - `NetCenter-Python-7.3.2.zip` — نسخة بايثون (Start-NetCenter.bat).
-            - `NetCenter-7.3.2.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            **مركز الشبكة NetCenter 7.4.0**
+            - `NetCenter-Setup-7.4.0.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.4.0.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.4.0.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.4.0.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
 
 ########################################################################
@@ -7138,7 +7169,7 @@ jobs:
 
           # 7.3: update check (repo may be private -> error allowed, version must read)
           $up = Invoke-RestMethod "$B/api/update" -WebSession $W
-          if ($up.current -ne '7.3.2') { throw "unexpected version $($up.current)" }
+          if ($up.current -ne '7.4.0') { throw "unexpected version $($up.current)" }
           "update route OK (current $($up.current); latest: $($up.latest))"
 
           # 7.3: per-device speed limit set/clear (set_limit)
@@ -7459,7 +7490,7 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.3.2"
+  #define AppVer "7.4.0"
 #endif
 
 [Setup]
@@ -8827,6 +8858,8 @@ V.internet={
       <button class="btn soft" id="bScan" style="flex:1">فحص المحدد</button>
       <button class="btn soft" id="bAuto" style="flex:1">تلقائي</button></div>
     <div class="btns" style="margin-top:8px"><button class="btn sm soft" id="bCommon">الشائعة بالسعودية</button><button class="btn sm soft" id="bAll">الكل</button><button class="btn sm soft" id="bNone">مسح</button></div>
+    <button class="btn acc wide" id="bAutoScan" style="margin-top:10px">فحص تلقائي وتثبيت الأفضل</button>
+    <p class="muted" style="margin:6px 0 0;text-align:center">يفحص الترددات الشائعة ويقفل على أفضل 3 معاً (دمج CA) مع التثبيت الدائم — بضغطة واحدة.</p>
     <div id="scanBox" hidden><div class="prog"><i id="pg"></i></div><div class="row" style="padding:0"><span class="k" id="scanSt"></span><button class="btn sm red" id="bStop">إيقاف</button></div></div>
     <div class="row" style="margin-top:8px;border-top:1px solid var(--line);padding-top:12px"><div style="flex:1"><b>تثبيت دائم</b><div class="muted">إذا أُعيد تشغيل الراوتر أو تغيّرت الترددات، يعيد البرنامج قفلها تلقائياً.</div></div><input type="checkbox" class="sw" id="enf" aria-label="تثبيت دائم"></div>
     <div class="row"><div style="flex:1"><b>الحماية التلقائية</b><div class="muted">إذا ضعف الاتصال دقيقة والراوتر مقفل، يرجع للتلقائي. تعمل في الخلفية دائماً.</div></div><input type="checkbox" class="sw" id="wd" aria-label="الحماية التلقائية"></div>
@@ -8847,6 +8880,9 @@ V.internet={
     if(!(await confirmSheet('قفل على '+L.map(b=>'B'+b).join(' + ')+'؟','سينقطع الإنترنت ثوانٍ أثناء التبديل. إن ضعف الاتصال ترجعه الحماية التلقائية.','قفل',false)))return;
     try{await api('/api/bands',{body:{bands:L}});toast('تم القفل — انتظر نصف دقيقة');refresh(true)}catch(e){toast(e.message)}};
   $('#bAuto').onclick=async()=>{try{await api('/api/bands',{body:{auto:true}});toast('رجع الراوتر للاختيار التلقائي');refresh(true)}catch(e){toast(e.message)}};
+  $('#bAutoScan').onclick=async()=>{const A=(ST.status.allowed||[]);const L=A.filter(b=>C.includes(b)).length?A.filter(b=>C.includes(b)):A;
+    if(!(await confirmSheet('فحص تلقائي وتثبيت الأفضل؟',`يفحص ${L.length} ترددات (${L.map(b=>'B'+b).join(' ')}) ثم يقفل تلقائياً على أفضل 3 معاً ويفعّل التثبيت الدائم. ينقطع الإنترنت ثوانٍ مع كل تردد، والمدة تقريباً ${Math.ceil(L.length*0.7)} دقائق. يكمل حتى لو أغلقت الصفحة.`,'ابدأ',false)))return;
+    try{await api('/api/scan',{body:{auto_lock:true,top_n:3,bands:L}});refresh(true)}catch(e){toast(e.message)}};
   $('#bScan').onclick=async()=>{const L=[...ST.sel].sort((a,b)=>a-b);if(!L.length)return toast('اختر الترددات التي تريد فحصها');
     if(!(await confirmSheet('فحص '+L.length+' ترددات؟',`ينقطع الإنترنت ثوانٍ مع كل تردد، والمدة تقريباً ${Math.ceil(L.length*0.7)} دقائق. يفضّل خارج وقت الحصص. الفحص يكمل حتى لو أغلقت الصفحة.`,'ابدأ الفحص',false)))return;
     try{await api('/api/scan',{body:{bands:L}});refresh(true)}catch(e){toast(e.message)}};
@@ -8871,7 +8907,7 @@ V.internet={
   $('#iMode').innerHTML=T.locked?`<span class="badge a">مقفل: ${T.lockedBands.map(b=>'B'+b).join('+')}</span>`:'<span class="badge g">تلقائي</span>';
   $('#wd').checked=!!T.watchdog;$('#enf').checked=!!T.enforce;
   drawBands();drawChart();
-  const sc=T.scan;$('#scanBox').hidden=!sc.running;['bLock','bScan','bAuto'].forEach(id=>$('#'+id).disabled=sc.running);
+  const sc=T.scan;$('#scanBox').hidden=!sc.running;['bLock','bScan','bAuto','bAutoScan'].forEach(id=>$('#'+id).disabled=sc.running);
   if(sc.running){$('#pg').style.width=sc.progress+'%';$('#scanSt').textContent=sc.status}
   ST.scanRes=sc.results||[];$('#resCard').hidden=!ST.scanRes.length;drawRes();
   if(ST._wasScanning&&!sc.running&&sc.results.length)toast(sc.status,4000);ST._wasScanning=sc.running;

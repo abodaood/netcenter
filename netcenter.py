@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.3.2"
+VERSION = "7.4.0"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -804,7 +804,9 @@ def restore_auto(why=""):
 
 
 # ---------- band scan (runs on the server; the page may close)
-def run_scan(bands: list[int], fast: float = 1.0):
+COMMON_SA = [1, 3, 7, 8, 20, 28, 38, 40, 41, 42]
+
+def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n: int = 3):
     sc = S.scan
     sc.update(running=True, abort=False, progress=0, status="بدء الفحص…", results=[], bands=bands)
     start_mask = None
@@ -861,12 +863,35 @@ def run_scan(bands: list[int], fast: float = 1.0):
         sc["progress"] = 100
     except Exception as e:
         sc["status"] = "توقف: " + friendly_err(e)
-    try:
-        S.router.set_lte_mask(start_mask or orig_mask())
-    except Exception:
-        pass
+    locked_now = ""
+    if auto_lock and not sc["abort"]:
+        good = sorted((r for r in sc["results"] if r.get("ok")), key=lambda r: -(r.get("score") or 0))
+        best = [r["band"] for r in good[:max(1, min(5, top_n))]]
+        if best:
+            try:
+                S.router.set_lte_mask(R.mask_from_bands(best))
+                CFG["locked"] = best
+                CFG["enforce"] = True
+                save_active_profile()
+                locked_now = " + ".join(f"B{b}" for b in best)
+                log("الفحص التلقائي: قُفل على " + locked_now + " مع التثبيت الدائم")
+            except Exception as e:
+                sc["status"] = "انتهى الفحص لكن تعذّر القفل: " + friendly_err(e)
+                log("الفحص التلقائي: تعذّر القفل — " + str(e)[:120])
+    if not locked_now:
+        try:
+            S.router.set_lte_mask(start_mask or orig_mask())
+        except Exception:
+            pass
     sc["running"] = False
-    sc["status"] = "تم الإيقاف — رجع الراوتر لوضعه" if sc["abort"] else "انتهى الفحص — رجع الراوتر لوضعه، اختر الآن"
+    if sc["abort"]:
+        sc["status"] = "تم الإيقاف — رجع الراوتر لوضعه"
+    elif locked_now:
+        sc["status"] = "انتهى الفحص وقُفل تلقائياً على " + locked_now + " (التثبيت الدائم مفعّل)"
+    elif auto_lock:
+        sc["status"] = sc["status"] if "تعذّر" in sc["status"] else "انتهى الفحص — لا يوجد تردد صالح للقفل، رجع الراوتر لوضعه"
+    else:
+        sc["status"] = "انتهى الفحص — رجع الراوتر لوضعه، اختر الآن"
     log("انتهى فحص الترددات")
 
 
@@ -1360,12 +1385,18 @@ def api_scan():
         return jsonify(ok=True)
     if S.scan["running"]:
         return jsonify(error="busy", message="الفحص يعمل الآن"), 409
+    auto_lock = bool(j.get("auto_lock"))
+    top_n = int(j.get("top_n") or 3)
     bands = [int(b) for b in j.get("bands", []) if int(b) in S.allowed]
+    if j.get("all"):
+        bands = list(S.allowed)
+    if auto_lock and not bands:
+        bands = [b for b in COMMON_SA if b in S.allowed] or list(S.allowed)
     if not bands:
         return jsonify(error="bands", message="اختر تردداً واحداً على الأقل"), 400
     fast = 8.0 if CFG.get("router_url") == "demo" else 1.0
-    threading.Thread(target=run_scan, args=(bands, fast), daemon=True).start()
-    return jsonify(ok=True)
+    threading.Thread(target=run_scan, args=(bands, fast, auto_lock, top_n), daemon=True).start()
+    return jsonify(ok=True, bands=bands)
 
 
 @app.post("/api/enforce")
