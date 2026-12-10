@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.0"
+VERSION = "7.4.1"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -811,14 +811,23 @@ def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n
     sc.update(running=True, abort=False, progress=0, status="بدء الفحص…", results=[], bands=bands)
     start_mask = None
     try:
-        start_mask = S.router.status().get("lteMask") or orig_mask()
+        try:
+            start_mask = S.router.status().get("lteMask") or orig_mask()
+        except Exception:
+            start_mask = orig_mask()
         log("بدء فحص الترددات: " + ", ".join(f"B{b}" for b in bands))
         for i, b in enumerate(bands):
             if sc["abort"]:
                 break
             sc["progress"] = round(i / len(bands) * 100)
             sc["status"] = f"B{b}: يبدّل التردد…"
-            S.router.set_lte_mask(R.mask_from_bands([b]))
+            try:
+                S.router.set_lte_mask(R.mask_from_bands([b]))
+            except Exception as e:
+                # التردد مرفوض من الراوتر (غير مدعوم بهذا الفيرموير أو هذه الحالة) — تخطَّه وأكمل الباقي
+                log(f"فحص الترددات: B{b} مرفوض — {str(e)[:80]}")
+                sc["results"].append({"band": b, "ok": False})
+                continue
             t0 = time.time()
             r = None
             while time.time() - t0 < 35 / fast:

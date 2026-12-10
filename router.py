@@ -373,7 +373,14 @@ class HuaweiRouter:
                 mode = NetworkModeEnum(mode)
             except Exception:
                 pass
-            return c.net.set_net_mode(mask, nm.get("NetworkBand") or "3FFFFFFF", mode)
+            nb = nm.get("NetworkBand") or "3FFFFFFF"
+            try:
+                return c.net.set_net_mode(mask, nb, mode)
+            except Exception as e:
+                # بعض الفيرمويرات ترفض قناع 3G المخزّن (100006) — نعيد بقناع كامل
+                if "100006" in str(e) and nb != "7FFFFFFFFFFFFFFF":
+                    return c.net.set_net_mode(mask, "7FFFFFFFFFFFFFFF", mode)
+                raise
         return self._call(f)
 
     def _blacklist(self, c) -> tuple[list[dict], list[str]]:
