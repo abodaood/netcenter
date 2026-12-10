@@ -612,7 +612,50 @@ class HuaweiRouter:
 
 
 # ---------------------------------------------------------------- demo router
+def huawei_login_probe(url: str, user: str, pw: str) -> dict:
+    """فحص دخول تشخيصي لراوتر هواوي: محاولة واحدة فقط + قراءة حالة الدخول.
+
+    لا يتكرر تلقائياً ولا يمرّ عبر قاطع المحاولات، ليُستخدم عند الحاجة فقط.
+    يرجع رمز الرفض الصريح من الراوتر (108006/108007/…) وحالة الدخول قبل المحاولة.
+    """
+    from huawei_lte_api.Connection import Connection
+    from huawei_lte_api.Client import Client
+    out = {"reachable": False, "state": None, "state_error": "", "login": None, "code": "", "error": ""}
+    full = url if str(url).startswith("http") else "http://" + str(url)
+    if not full.endswith("/"):
+        full += "/"
+    conn = None
+    try:
+        conn = Connection(full, username=user or "admin", password=pw or "", timeout=8)
+        out["reachable"] = True
+        cli = Client(conn)
+        try:
+            st = cli.user.state_login()
+            if isinstance(st, dict):
+                out["state"] = {k: str(v) for k, v in st.items()}
+        except Exception as e:
+            out["state_error"] = ("%s: %s" % (type(e).__name__, e))[:200]
+        try:
+            cli.device.information()
+            out["login"] = True
+        except Exception as e:
+            out["login"] = False
+            m = re.search(r"(\d{6})", str(e))
+            out["code"] = m.group(1) if m else ""
+            out["error"] = ("%s: %s" % (type(e).__name__, e))[:200]
+    except Exception as e:
+        out["error"] = ("%s: %s" % (type(e).__name__, e))[:200]
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+    return out
+
+
 class DemoRouter:
+
     """راوتر محاكى بقراءات واقعية — للتجربة وللاختبار."""
     family = "huawei"
     ALLOWED = [1, 3, 5, 7, 8, 20, 28, 32, 34, 38, 39, 40, 41, 42, 43]

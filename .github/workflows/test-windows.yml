@@ -151,7 +151,7 @@ jobs:
 
           # 7.3: update check (repo may be private -> error allowed, version must read)
           $up = Invoke-RestMethod "$B/api/update" -WebSession $W
-          if ($up.current -ne '7.3.0') { throw "unexpected version $($up.current)" }
+          if ($up.current -ne '7.3.1') { throw "unexpected version $($up.current)" }
           "update route OK (current $($up.current); latest: $($up.latest))"
 
           # 7.3: per-device speed limit set/clear (set_limit)

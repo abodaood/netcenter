@@ -488,6 +488,7 @@ async function routerSheet(){
    <a class="btn acc wide" href="${esc(R.login)}" target="_blank" rel="noopener" style="margin-top:4px">${ic('router',18)} الدخول إلى صفحة الراوتر</a>
    <p class="muted" style="margin:6px 0 10px;text-align:center">تفتح من جهاز متصل بشبكة الراوتر نفسها.</p>
    <div class="btns"><button class="btn soft" id="rUser" style="flex:1">نسخ اسم المستخدم</button><button class="btn soft" id="rPass" style="flex:1">نسخ كلمة المرور</button></div>
+   <button class="btn soft wide" id="rTest" style="margin-top:8px">فحص الدخول إلى الراوتر (محاولة واحدة)</button>
    <h3 style="font-size:16px;margin:20px 0 4px">الراوترات المحفوظة</h3>
    <div class="rlist">${R.routers.map(r=>`<div class="row"><span style="color:${r.active?'var(--acc)':'var(--mute)'}">${ic('router',22)}</span><div style="flex:1"><b>${esc(r.label)}</b><div class="muted"><span class="num">${esc(r.host)}</span>${r.locked.length?' · مقفل '+r.locked.map(b=>'B'+b).join('+'):''}</div></div>
      ${r.active?'<span class="badge g">الحالي</span>':`<button class="btn sm soft" data-sel="${r.id}">تبديل</button><button class="btn sm soft danger" data-del="${r.id}" aria-label="حذف">✕</button>`}</div>`).join('')}</div>
@@ -496,6 +497,11 @@ async function routerSheet(){
   b=>{
    const cp=async k=>{try{const c=await api('/api/routers/cred');await navigator.clipboard.writeText(c[k]||'');toast('تم النسخ')}catch(e){toast('تعذّر النسخ')}};
    b.querySelector('#rUser').onclick=()=>cp('user');b.querySelector('#rPass').onclick=()=>cp('password');
+   const rt=b.querySelector('#rTest');if(rt)rt.onclick=async()=>{rt.disabled=true;rt.textContent='جارٍ الفحص… محاولة واحدة فقط';
+    try{const r=await api('/api/router/login-test',{body:{}});
+     let d=r.message||'تعذّر الفحص';if(r.code)d+=' — الرمز: '+r.code;
+     rt.outerHTML='<div class="alertc '+(r.login?'g':'r')+'" style="text-align:right;font-size:13px">'+esc(d)+'</div>';
+    }catch(e){rt.disabled=false;rt.textContent='فحص الدخول إلى الراوتر (محاولة واحدة)';toast(e.message)}};
    b.querySelector('#rAdd').onclick=()=>{closeSheet();showSetup()};
    const n=b.querySelector('#rNew');if(n)n.onclick=()=>{closeSheet();showSetup()};
    b.querySelectorAll('[data-sel]').forEach(x=>x.onclick=async()=>{x.disabled=true;try{const r=await api('/api/routers/select',{body:{id:x.dataset.sel}});toast(r.ok?'تم التبديل':(r.message||'تعذّر الاتصال'));closeSheet();ST.status=null;ST.devices=[];render();refresh(true)}catch(e){toast(e.message)}});

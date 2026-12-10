@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.3.0"
+VERSION = "7.3.1"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1008,7 +1008,7 @@ def api_setup():
     j = request.json or {}
     url = (j.get("url") or "").strip() or "192.168.8.1"
     user = (j.get("user") or "admin").strip()
-    pw = j.get("password")
+    pw = (j.get("password") or "").strip()
     host = url_host(url)
     fam = j.get("family")
     label = j.get("label") or ""
@@ -1047,6 +1047,46 @@ def api_setup():
     S.new_router = None
     save_active_profile()
     return jsonify(ok=True, router=S.info)
+
+
+@app.post("/api/router/login-test")
+@admin_required
+def api_router_login_test():
+    """فحص تشخيصي للدخول إلى راوتر هواوي بمحاولة واحدة فقط.
+
+    جرعة واحدة يدوية: لا ترفع عدّاد القفل إلا بمحاولة فاشلة واحدة مقصودة.
+    يقبل password في الجسم لفحص كلمة جديدة قبل حفظها، وإلا يستعمل المحفوظة.
+    """
+    j = request.json or {}
+    fam = CFG.get("router_family") or "huawei"
+    if fam != "huawei":
+        return jsonify(error="fam", message="الفحص متاح لراوترات هواوي حالياً"), 400
+    url = CFG.get("router_url") or ""
+    if not url or url == "demo":
+        return jsonify(error="url", message="لا يوجد راوتر هواوي مرتبط"), 400
+    user = (j.get("user") or CFG.get("router_user") or "admin").strip()
+    pw = (j.get("password") or "").strip() or read_router_password()
+    if not pw:
+        return jsonify(error="nopass", message="لا توجد كلمة مرور محفوظة للفحص"), 400
+    r = R.huawei_login_probe(url, user, pw)
+    code = r.get("code") or ""
+    err = r.get("error") or ""
+    if r.get("login"):
+        msg = "الدخول نجح بالبيانات المحفوظة — كلمة المرور صحيحة."
+    elif not r.get("reachable"):
+        msg = "الراوتر لا يرد — تأكد أن الجهاز متصل بشبكته وأن العنوان صحيح."
+    elif code == "108006":
+        msg = "الراوتر رفض اسم المستخدم (108006)."
+    elif code == "108007":
+        msg = "الراوتر رفض كلمة المرور (108007) — كلمة المرور المحفوظة لا تطابق كلمة مرور الراوتر فعلاً."
+    elif code:
+        msg = "الراوتر رفض الدخول برمز " + code + " — انتظر انتهاء القفل المؤقت ثم أعد الفحص."
+    elif "100002" in err:
+        msg = "الراوتر أجاب برفض عام (100002) — غالباً قفل مؤقت من محاولات سابقة، انتظر حتى ينتهي."
+    else:
+        msg = "تعذّر الدخول والسبب غير محدد — أعد الفحص بعد انتهاء القفل المؤقت."
+    r["message"] = msg
+    return jsonify(r)
 
 
 @app.get("/api/routers")
