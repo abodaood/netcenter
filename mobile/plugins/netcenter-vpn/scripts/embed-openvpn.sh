@@ -69,10 +69,13 @@ if ':openvpn-core' not in t:
 bg = pathlib.Path('android/build.gradle')
 t = bg.read_text(encoding='utf-8')
 if 'org.jetbrains.kotlin.android' not in t:
+    plug = "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n}\n\n"
     if 'plugins {' in t:
         t = t.replace('plugins {', "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false", 1)
     else:
-        t = "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.0' apply false\n}\n\n" + t
+        m = re.search(r'buildscript\s*\{.*?\n\}\n', t, re.S)
+        assert m, 'لم يُعثر على كتلة buildscript في build.gradle الجذري'
+        t = t[:m.end()] + plug + t[m.end():]
     bg.write_text(t, encoding='utf-8')
 
 # 3) app/build.gradle: أبعاد النكهات + jniLibs + الاعتماد على المحرك
