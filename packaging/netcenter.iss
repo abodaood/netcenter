@@ -58,7 +58,7 @@ begin
 end;
 
 [Run]
-Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\openvpn-amd64.msi"" /qn /norestart ADDLOCAL=OpenVPN,Drivers,Drivers.Wintun"; StatusMsg: "يثبّت OpenVPN المجاني (للـ VPN)…"; Check: OpenVPNMissing; Flags: waituntilterminated
+Filename: "{sys}\msiexec.exe"; Parameters: "/i ""{tmp}\openvpn-amd64.msi"" /qn /norestart"; StatusMsg: "يثبّت OpenVPN المجاني (للـ VPN)…"; Check: OpenVPNMissing; Flags: waituntilterminated
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""NetCenter Service"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\NetCenter.exe\"" --service"""; Flags: runhidden; Tasks: autostart
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetCenter"""; Flags: runhidden; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetCenter"" dir=in action=allow protocol=TCP localport=8080 profile=private,domain"; Flags: runhidden; Tasks: firewall

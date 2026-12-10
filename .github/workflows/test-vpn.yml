@@ -50,7 +50,10 @@ jobs:
           if (-not $m.Success) { throw 'could not find the latest OpenVPN MSI link on the downloads page' }
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile $env:RUNNER_TEMP\openvpn-amd64.msi -TimeoutSec 300
-          Start-Process msiexec.exe -ArgumentList '/i', "$env:RUNNER_TEMP\openvpn-amd64.msi", '/qn', '/norestart', 'ADDLOCAL=OpenVPN,Drivers,Drivers.Wintun' -Wait
+          $msi = "$env:RUNNER_TEMP\openvpn-amd64.msi"
+          $proc = Start-Process msiexec.exe -ArgumentList '/i', $msi, '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\ovpn-msi.log" -Wait -PassThru
+          "msiexec exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\ovpn-msi.log" -ErrorAction SilentlyContinue | Select-Object -Last 25 }
           $exe = @('C:\Program Files\OpenVPN\bin\openvpn.exe', 'C:\Program Files (x86)\OpenVPN\bin\openvpn.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $exe) { throw 'OpenVPN not installed' }
           "installed: $exe"
