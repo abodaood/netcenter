@@ -56,6 +56,15 @@ dependencies {
 drop(r'\nfun DependencyHandler\.uiImplementation\(dependencyNotation: Any\): Dependency\? =\n    add\("uiImplementation", dependencyNotation\)\n')
 assert 'libs.' not in s, 'بقيت إشارات إلى مستودع الإصدارات'
 p.write_text(s, encoding='utf-8')
+
+# Manifest المكتبة: إزالة سمات التطبيق (الاسم/الأيقونة/الثيم) حتى لا تتعارض مع التطبيق المضيف
+mf = pathlib.Path('android/ics-openvpn/main/src/main/AndroidManifest.xml')
+t = mf.read_text(encoding='utf-8')
+for attr in ('android:icon="@mipmap/ic_launcher"', 'android:roundIcon="@mipmap/ic_launcher_round"',
+             'android:label="@string/app"', 'android:theme="@style/blinkt"'):
+    assert attr in t, attr
+    t = t.replace(attr, '')
+mf.write_text(t, encoding='utf-8')
 print('تم تحويل الموديول إلى مكتبة')
 PATCHEOF
 
