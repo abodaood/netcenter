@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.3"
+VERSION = "7.4.4"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -902,6 +902,18 @@ def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n
 
 # ============================================================ web app
 app = Flask(__name__, static_folder=None)
+
+
+@app.errorhandler(Exception)
+def api_unhandled(e):
+    """أي استثناء غير ملتقط: سجّله وأرجع رسالة عربية مقروءة بدل صفحة 500 صامتة."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    import traceback
+    log("خطأ داخلي غير ملتقط: " + "".join(traceback.format_exception_only(type(e), e)).strip()[:250])
+    return jsonify(error="server",
+                   message="خطأ داخلي في البرنامج (%s: %s) — أرسل لنا آخر سطور السجل" % (type(e).__name__, str(e)[:120])), 500
 app.secret_key = CFG["secret"]
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=4 * 1024 ** 3, PERMANENT_SESSION_LIFETIME=30 * 86400)
 FAILS: dict[str, list] = {}
@@ -1365,10 +1377,15 @@ def api_history():
 
 
 def verify_lock(bands):
-    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة)."""
+    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة).
+
+    إيقاع هادئ عمداً: الراوتر يقطع الاتصال أثناء التبديل، والإلحاح بالقراءة يستفز حماية قفل الدخول.
+    """
     t0 = time.time()
-    while time.time() - t0 < 25:
-        time.sleep(2)
+    while time.time() - t0 < 30:
+        time.sleep(4)
+        if getattr(S, "auth_dead", False):
+            return "تعذّر التحقق: توقفت محاولات الدخول للراوتر — أعد الربط ثم جرّب."
         try:
             st = S.router.status()
         except Exception:
@@ -1396,7 +1413,12 @@ def api_bands():
         return jsonify(error="bands", message="اختر تردداً واحداً على الأقل"), 400
     if not CFG.get("orig_mask"):
         CFG["orig_mask"] = S.router.status().get("lteMask") or S.default_mask
-    S.router.set_lte_mask(R.mask_from_bands(bands))
+    try:
+        S.router.set_lte_mask(R.mask_from_bands(bands))
+    except Exception as e:
+        log("الراوتر رفض قفل الترددات " + "+".join(f"B{b}" for b in bands) + " — " + str(e)[:150])
+        return jsonify(error="reject",
+                       message="الراوتر رفض هذه المجموعة: " + friendly_err(e) + " — جرّب ترددين فقط أو مجموعة أخرى"), 400
     CFG["locked"] = bands
     save_active_profile()
     log("قفل الترددات على " + " + ".join(f"B{b}" for b in bands))
