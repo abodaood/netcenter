@@ -1,4 +1,4 @@
-مركز الشبكة NetCenter 7.4.2 — كل الأكواد في ملف واحد
+مركز الشبكة NetCenter 7.4.3 — كل الأكواد في ملف واحد
 ======================================================================
 
 قائمة الملفات:
@@ -45,6 +45,7 @@
   mobile/plugins/netcenter-vpn/scripts/embed-openvpn.sh
   packaging/licenses/OpenVPN-LICENSE.txt
   packaging/licenses/OpenVPN-SOURCE.txt
+
 
 
 
@@ -430,7 +431,7 @@ data-ciphers-fallback AES-128-CBC
 import base64
 import json
 
-AGENT_VERSION = "7.4.2"
+AGENT_VERSION = "7.4.3"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -850,7 +851,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.2"
+VERSION = "7.4.3"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1519,14 +1520,7 @@ def light_speed_check():
         if hasattr(S.router, "speed_sample"):
             mbps = S.router.speed_sample()
         else:
-            t0, total = time.time(), 0
-            with urllib.request.urlopen(f"https://speed.cloudflare.com/__down?bytes=10000000&r={time.time()}", timeout=20) as r:
-                while True:
-                    c = r.read(262144)
-                    if not c:
-                        break
-                    total += len(c)
-            mbps = round(total * 8 / max(0.01, time.time() - t0) / 1e6, 1)
+            mbps, _err = measure_speed(8.0)
     except Exception:
         mbps = None
     S.check = {"t": time.time(), "mbps": mbps}
@@ -1687,6 +1681,9 @@ def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n
                 save_active_profile()
                 locked_now = " + ".join(f"B{b}" for b in best)
                 log("الفحص التلقائي: قُفل على " + locked_now + " مع التثبيت الدائم")
+                v = verify_lock(best)
+                log("الفحص التلقائي — تحقق القفل: " + v)
+                locked_now += " · " + v
             except Exception as e:
                 sc["status"] = "انتهى الفحص لكن تعذّر القفل: " + friendly_err(e)
                 log("الفحص التلقائي: تعذّر القفل — " + str(e)[:120])
@@ -2171,6 +2168,25 @@ def api_history():
     return jsonify(points=pts[::step])
 
 
+def verify_lock(bands):
+    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة)."""
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        time.sleep(2)
+        try:
+            st = S.router.status()
+        except Exception:
+            continue
+        if st.get("connected"):
+            cur = st.get("lteBand")
+            fiveg = (" + 5G " + st["nr"]) if st.get("has5g") and st.get("nr") else (" + 5G" if st.get("has5g") else "")
+            bw = f" بعرض {st['lteBw']:g}MHz" if st.get("lteBw") else ""
+            if cur in (bands or []):
+                return f"متصل الآن على B{cur}{fiveg}{bw} — القفل مثبّت ضمن مجموعتك."
+            return f"متصل الآن على B{cur}{fiveg}{bw} — الراوتر اختار تردداً خارج مجموعتك المقفلة."
+    return "تعذّرت قراءة الحالة من الراوتر بعد القفل."
+
+
 @app.post("/api/bands")
 @admin_required
 @need_router
@@ -2188,7 +2204,9 @@ def api_bands():
     CFG["locked"] = bands
     save_active_profile()
     log("قفل الترددات على " + " + ".join(f"B{b}" for b in bands))
-    return jsonify(ok=True)
+    v = verify_lock(bands)
+    log("تحقق القفل: " + v)
+    return jsonify(ok=True, verify=v)
 
 
 @app.post("/api/scan")
@@ -2201,6 +2219,8 @@ def api_scan():
         return jsonify(ok=True)
     if S.scan["running"]:
         return jsonify(error="busy", message="الفحص يعمل الآن"), 409
+    if SPEED.get("running"):
+        return jsonify(error="busy", message="قياس السرعة يعمل الآن — أعد الفحص بعد انتهائه"), 409
     auto_lock = bool(j.get("auto_lock"))
     top_n = int(j.get("top_n") or 3)
     bands = [int(b) for b in j.get("bands", []) if int(b) in S.allowed]
@@ -2392,35 +2412,60 @@ def api_logcsv():
 
 
 # ---------- speed test (from this PC through the router)
-SPEED = {"running": False, "mbps": None, "progress": 0, "t": None}
+SPEED = {"running": False, "mbps": None, "progress": 0, "t": None, "error": None}
+
+SPEED_SOURCES = [
+    ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=25000000"),
+    ("OVH", "https://proof.ovh.net/files/100Mb.dat"),
+    ("Hetzner", "https://ash-speed.hetzner.com/100MB.bin"),
+]
 
 
-def run_speed():
-    SPEED.update(running=True, progress=0, mbps=None)
-    total, t0 = 0, time.time()
-    try:
-        while time.time() - t0 < 12:
-            with urllib.request.urlopen(f"https://speed.cloudflare.com/__down?bytes=25000000&r={time.time()}", timeout=15) as r:
-                while True:
+def measure_speed(budget=12.0, on_progress=None):
+    """قياس التحميل من عدة مصادر بالترتيب: يقبل القياس الجزئي ويرجع (mbps, error)."""
+    total, t0, last_err = 0, time.time(), ""
+    for name, url in SPEED_SOURCES:
+        if time.time() - t0 >= budget:
+            break
+        try:
+            sep = "&r=" if "?" in url else "?r="
+            with urllib.request.urlopen(url + sep + str(time.time()), timeout=12) as r:
+                while time.time() - t0 < budget:
                     chunk = r.read(262144)
                     if not chunk:
                         break
                     total += len(chunk)
-                    el = time.time() - t0
-                    SPEED["mbps"] = round(total * 8 / el / 1e6, 1)
-                    SPEED["progress"] = min(100, round(el / 12 * 100))
-                    if el > 12:
-                        break
-    except Exception as e:
-        if SPEED["mbps"] is None:
-            SPEED["mbps"] = -1
+                    if on_progress:
+                        on_progress(total, t0)
+        except Exception as e:
+            last_err = "%s — %s: %s" % (name, type(e).__name__, str(e)[:100])
+            if total >= 2_000_000:  # قياس جزئي كافٍ قبل انقطاع المصدر
+                break
+            continue
+    el = time.time() - t0
+    if total >= 2_000_000:
+        return round(total * 8 / max(0.01, el) / 1e6, 1), ""
+    return None, last_err or "لم تصل أي بيانات من مصادر القياس"
+
+
+def run_speed():
+    SPEED.update(running=True, progress=0, mbps=None, error=None)
+    def prog(total, start):
+        el = time.time() - start
+        SPEED["mbps"] = round(total * 8 / max(0.01, el) / 1e6, 1)
+        SPEED["progress"] = min(100, round(el / 12 * 100))
+    mbps, err = measure_speed(12.0, prog)
+    SPEED["mbps"] = mbps if mbps is not None else -1
+    SPEED["error"] = err or None
     SPEED.update(running=False, progress=100, t=time.time())
-    log(f"قياس السرعة: {SPEED['mbps']} ميجابت/ث")
+    log(f"قياس السرعة: {SPEED['mbps']} ميجابت/ث" + (f" — السبب: {err}" if err else ""))
 
 
 @app.post("/api/speedtest")
 @admin_required
 def api_speed_start():
+    if S.scan["running"]:
+        return jsonify(error="busy", message="فحص الترددات يعمل الآن ويقطع الاتصال — أعد القياس بعد انتهائه"), 409
     if not SPEED["running"]:
         threading.Thread(target=run_speed, daemon=True).start()
     return jsonify(ok=True)
@@ -5021,16 +5066,24 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
         try:
             cli.device.information()
             out["login"] = True
-            # فحص قراءة فقط: هل يدعم الفيرموير قفل ترددات 5G مباشرة (net/lock-freq)؟
-            try:
-                lf = cli.monitoring._session.get("net/lock-freq")
-                out["nr_lock"] = True
-                out["nr_lock_detail"] = str(lf)[:200]
-            except Exception as e:
-                out["nr_lock"] = False
-                m = re.search(r"(\d{6})", str(e))
-                out["nr_lock_code"] = m.group(1) if m else ""
-                out["nr_lock_detail"] = ("%s: %s" % (type(e).__name__, e))[:200]
+            # فحوص قراءة فقط: ماذا يدعم الفيرموير فعلاً (قفل 5G، معلومات الخلية والدمج)؟
+            probes = {}
+            detail = {}
+            for ep, key in (("net/lock-freq", "nr_lock"), ("net/cell-info", "cell_info"),
+                            ("net/lte-band-info", "lte_band_info"), ("device/sec-cell-info", "sec_cell_info"),
+                            ("net/ca-scell-info", "ca_scell_info")):
+                try:
+                    d = cli.monitoring._session.get(ep)
+                    probes[key] = True
+                    detail[key] = str(d)[:300]
+                except Exception as e:
+                    probes[key] = False
+                    m = re.search(r"(\d{6})", str(e))
+                    detail[key] = (m.group(1) if m else type(e).__name__)
+            out["probes"] = probes
+            out["probe_detail"] = detail
+            out["nr_lock"] = probes.get("nr_lock")
+            out["nr_lock_detail"] = detail.get("nr_lock", "")
         except Exception as e:
             out["login"] = False
             m = re.search(r"(\d{6})", str(e))
@@ -6863,12 +6916,12 @@ jobs:
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
 
-      - name: Python edition zip (NetCenter-Python-7.4.2.zip)
+      - name: Python edition zip (NetCenter-Python-7.4.3.zip)
         shell: pwsh
         run: |
           New-Item -ItemType Directory staging | Out-Null
           Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
-          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.4.2.zip
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.4.3.zip
           Remove-Item staging -Recurse -Force
 
       - name: Installer (Inno Setup)
@@ -6876,9 +6929,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.4.2'
+          $env:NC_VERSION = '7.4.3'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.4.2.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.4.3.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -6911,7 +6964,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 742/; s/versionName "1.0"/versionName "7.4.2"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 743/; s/versionName "1.0"/versionName "7.4.3"/' android/app/build.gradle
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
@@ -6929,13 +6982,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.4.2.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.4.3.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.4.2.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.4.3.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.4.2.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.4.3.apk }
 
   release:
     needs: [windows, android]
@@ -6952,11 +7005,11 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.4.2**
-            - `NetCenter-Setup-7.4.2.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
-            - `NetCenter-Portable-7.4.2.zip` — نسخة بدون تثبيت.
-            - `NetCenter-Python-7.4.2.zip` — نسخة بايثون (Start-NetCenter.bat).
-            - `NetCenter-7.4.2.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            **مركز الشبكة NetCenter 7.4.3**
+            - `NetCenter-Setup-7.4.3.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.4.3.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.4.3.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.4.3.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
 
 ########################################################################
@@ -7202,7 +7255,7 @@ jobs:
 
           # 7.3: update check (repo may be private -> error allowed, version must read)
           $up = Invoke-RestMethod "$B/api/update" -WebSession $W
-          if ($up.current -ne '7.4.2') { throw "unexpected version $($up.current)" }
+          if ($up.current -ne '7.4.3') { throw "unexpected version $($up.current)" }
           "update route OK (current $($up.current); latest: $($up.latest))"
 
           # 7.3: per-device speed limit set/clear (set_limit)
@@ -7523,7 +7576,7 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.4.2"
+  #define AppVer "7.4.3"
 #endif
 
 [Setup]
@@ -8295,7 +8348,7 @@ async function speedTest(){
   const b=$('#hSpeed');if(!b)return;b.disabled=true;
   try{await api('/api/speedtest',{body:{}});
     for(let i=0;i<40;i++){await sleep(700);const s=await api('/api/speedtest');const el=$('#hSpeedRes');if(!el)return;
-      el.innerHTML=s.mbps>0?`<b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> ميجابت/ث ${s.running?'· '+s.progress+'%':'· من هذا الكمبيوتر عبر الراوتر'}`:(s.running?'جارٍ القياس…':'تعذّر القياس — تحقق من الإنترنت');
+      el.innerHTML=s.mbps>0?`<b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> ميجابت/ث ${s.running?'· '+s.progress+'%':'· من هذا الكمبيوتر عبر الراوتر'}`:(s.running?'جارٍ القياس…':'تعذّر القياس — '+esc(s.error||'تحقق من الإنترنت'));
       if(!s.running)break}
   }catch(e){toast(e.message)}
   if($('#hSpeed'))$('#hSpeed').disabled=false;
@@ -8911,7 +8964,7 @@ V.internet={
   $('#bNone').onclick=()=>{ST.sel.clear();drawBands()};
   $('#bLock').onclick=async()=>{const L=[...ST.sel].sort((a,b)=>a-b);if(!L.length)return toast('اختر تردداً واحداً على الأقل');
     if(!(await confirmSheet('قفل على '+L.map(b=>'B'+b).join(' + ')+'؟','سينقطع الإنترنت ثوانٍ أثناء التبديل. إن ضعف الاتصال ترجعه الحماية التلقائية.','قفل',false)))return;
-    try{await api('/api/bands',{body:{bands:L}});toast('تم القفل — انتظر نصف دقيقة');refresh(true)}catch(e){toast(e.message)}};
+    try{const v=await api('/api/bands',{body:{bands:L}});toast(v.verify||'تم القفل',5000);refresh(true)}catch(e){toast(e.message)}};
   $('#bAuto').onclick=async()=>{try{await api('/api/bands',{body:{auto:true}});toast('رجع الراوتر للاختيار التلقائي');refresh(true)}catch(e){toast(e.message)}};
   $('#bAutoScan').onclick=async()=>{const A=(ST.status.allowed||[]);const L=A.filter(b=>C.includes(b)).length?A.filter(b=>C.includes(b)):A;
     if(!(await confirmSheet('فحص تلقائي وتثبيت الأفضل؟',`يفحص ${L.length} ترددات (${L.map(b=>'B'+b).join(' ')}) ثم يقفل تلقائياً على أفضل 3 معاً ويفعّل التثبيت الدائم. ينقطع الإنترنت ثوانٍ مع كل تردد، والمدة تقريباً ${Math.ceil(L.length*0.7)} دقائق. يكمل حتى لو أغلقت الصفحة.`,'ابدأ',false)))return;
@@ -8924,7 +8977,7 @@ V.internet={
   $('#enf').onchange=e=>api('/api/enforce',{body:{on:e.target.checked}}).then(()=>toast(e.target.checked?'التثبيت الدائم مفعّل':'التثبيت الدائم متوقف'));
   $('#topN').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.topN=+b.dataset.n;document.querySelectorAll('#topN button').forEach(x=>x.classList.toggle('on',x===b));drawRes()};
   $('#bTop').onclick=async()=>{const r=bestRes().slice(0,ST.topN).map(x=>x.band);if(!r.length)return;
-    try{await api('/api/bands',{body:{bands:r}});ST.sel=new Set(r);toast('تم القفل على '+r.map(b=>'B'+b).join(' + '));refresh(true)}catch(e){toast(e.message)}};
+    try{const v=await api('/api/bands',{body:{bands:r}});ST.sel=new Set(r);toast('تم القفل على '+r.map(b=>'B'+b).join(' + ')+(v.verify?' — '+v.verify:''),5000);refresh(true)}catch(e){toast(e.message)}};
   new ResizeObserver(()=>drawChart()).observe($('#chart'));
  },
  update(){

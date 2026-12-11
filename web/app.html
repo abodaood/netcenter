@@ -639,7 +639,7 @@ async function speedTest(){
   const b=$('#hSpeed');if(!b)return;b.disabled=true;
   try{await api('/api/speedtest',{body:{}});
     for(let i=0;i<40;i++){await sleep(700);const s=await api('/api/speedtest');const el=$('#hSpeedRes');if(!el)return;
-      el.innerHTML=s.mbps>0?`<b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> ميجابت/ث ${s.running?'· '+s.progress+'%':'· من هذا الكمبيوتر عبر الراوتر'}`:(s.running?'جارٍ القياس…':'تعذّر القياس — تحقق من الإنترنت');
+      el.innerHTML=s.mbps>0?`<b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> ميجابت/ث ${s.running?'· '+s.progress+'%':'· من هذا الكمبيوتر عبر الراوتر'}`:(s.running?'جارٍ القياس…':'تعذّر القياس — '+esc(s.error||'تحقق من الإنترنت'));
       if(!s.running)break}
   }catch(e){toast(e.message)}
   if($('#hSpeed'))$('#hSpeed').disabled=false;
@@ -1255,7 +1255,7 @@ V.internet={
   $('#bNone').onclick=()=>{ST.sel.clear();drawBands()};
   $('#bLock').onclick=async()=>{const L=[...ST.sel].sort((a,b)=>a-b);if(!L.length)return toast('اختر تردداً واحداً على الأقل');
     if(!(await confirmSheet('قفل على '+L.map(b=>'B'+b).join(' + ')+'؟','سينقطع الإنترنت ثوانٍ أثناء التبديل. إن ضعف الاتصال ترجعه الحماية التلقائية.','قفل',false)))return;
-    try{await api('/api/bands',{body:{bands:L}});toast('تم القفل — انتظر نصف دقيقة');refresh(true)}catch(e){toast(e.message)}};
+    try{const v=await api('/api/bands',{body:{bands:L}});toast(v.verify||'تم القفل',5000);refresh(true)}catch(e){toast(e.message)}};
   $('#bAuto').onclick=async()=>{try{await api('/api/bands',{body:{auto:true}});toast('رجع الراوتر للاختيار التلقائي');refresh(true)}catch(e){toast(e.message)}};
   $('#bAutoScan').onclick=async()=>{const A=(ST.status.allowed||[]);const L=A.filter(b=>C.includes(b)).length?A.filter(b=>C.includes(b)):A;
     if(!(await confirmSheet('فحص تلقائي وتثبيت الأفضل؟',`يفحص ${L.length} ترددات (${L.map(b=>'B'+b).join(' ')}) ثم يقفل تلقائياً على أفضل 3 معاً ويفعّل التثبيت الدائم. ينقطع الإنترنت ثوانٍ مع كل تردد، والمدة تقريباً ${Math.ceil(L.length*0.7)} دقائق. يكمل حتى لو أغلقت الصفحة.`,'ابدأ',false)))return;
@@ -1268,7 +1268,7 @@ V.internet={
   $('#enf').onchange=e=>api('/api/enforce',{body:{on:e.target.checked}}).then(()=>toast(e.target.checked?'التثبيت الدائم مفعّل':'التثبيت الدائم متوقف'));
   $('#topN').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.topN=+b.dataset.n;document.querySelectorAll('#topN button').forEach(x=>x.classList.toggle('on',x===b));drawRes()};
   $('#bTop').onclick=async()=>{const r=bestRes().slice(0,ST.topN).map(x=>x.band);if(!r.length)return;
-    try{await api('/api/bands',{body:{bands:r}});ST.sel=new Set(r);toast('تم القفل على '+r.map(b=>'B'+b).join(' + '));refresh(true)}catch(e){toast(e.message)}};
+    try{const v=await api('/api/bands',{body:{bands:r}});ST.sel=new Set(r);toast('تم القفل على '+r.map(b=>'B'+b).join(' + ')+(v.verify?' — '+v.verify:''),5000);refresh(true)}catch(e){toast(e.message)}};
   new ResizeObserver(()=>drawChart()).observe($('#chart'));
  },
  update(){

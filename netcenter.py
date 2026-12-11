@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.2"
+VERSION = "7.4.3"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -716,14 +716,7 @@ def light_speed_check():
         if hasattr(S.router, "speed_sample"):
             mbps = S.router.speed_sample()
         else:
-            t0, total = time.time(), 0
-            with urllib.request.urlopen(f"https://speed.cloudflare.com/__down?bytes=10000000&r={time.time()}", timeout=20) as r:
-                while True:
-                    c = r.read(262144)
-                    if not c:
-                        break
-                    total += len(c)
-            mbps = round(total * 8 / max(0.01, time.time() - t0) / 1e6, 1)
+            mbps, _err = measure_speed(8.0)
     except Exception:
         mbps = None
     S.check = {"t": time.time(), "mbps": mbps}
@@ -884,6 +877,9 @@ def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n
                 save_active_profile()
                 locked_now = " + ".join(f"B{b}" for b in best)
                 log("الفحص التلقائي: قُفل على " + locked_now + " مع التثبيت الدائم")
+                v = verify_lock(best)
+                log("الفحص التلقائي — تحقق القفل: " + v)
+                locked_now += " · " + v
             except Exception as e:
                 sc["status"] = "انتهى الفحص لكن تعذّر القفل: " + friendly_err(e)
                 log("الفحص التلقائي: تعذّر القفل — " + str(e)[:120])
@@ -1368,6 +1364,25 @@ def api_history():
     return jsonify(points=pts[::step])
 
 
+def verify_lock(bands):
+    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة)."""
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        time.sleep(2)
+        try:
+            st = S.router.status()
+        except Exception:
+            continue
+        if st.get("connected"):
+            cur = st.get("lteBand")
+            fiveg = (" + 5G " + st["nr"]) if st.get("has5g") and st.get("nr") else (" + 5G" if st.get("has5g") else "")
+            bw = f" بعرض {st['lteBw']:g}MHz" if st.get("lteBw") else ""
+            if cur in (bands or []):
+                return f"متصل الآن على B{cur}{fiveg}{bw} — القفل مثبّت ضمن مجموعتك."
+            return f"متصل الآن على B{cur}{fiveg}{bw} — الراوتر اختار تردداً خارج مجموعتك المقفلة."
+    return "تعذّرت قراءة الحالة من الراوتر بعد القفل."
+
+
 @app.post("/api/bands")
 @admin_required
 @need_router
@@ -1385,7 +1400,9 @@ def api_bands():
     CFG["locked"] = bands
     save_active_profile()
     log("قفل الترددات على " + " + ".join(f"B{b}" for b in bands))
-    return jsonify(ok=True)
+    v = verify_lock(bands)
+    log("تحقق القفل: " + v)
+    return jsonify(ok=True, verify=v)
 
 
 @app.post("/api/scan")
@@ -1398,6 +1415,8 @@ def api_scan():
         return jsonify(ok=True)
     if S.scan["running"]:
         return jsonify(error="busy", message="الفحص يعمل الآن"), 409
+    if SPEED.get("running"):
+        return jsonify(error="busy", message="قياس السرعة يعمل الآن — أعد الفحص بعد انتهائه"), 409
     auto_lock = bool(j.get("auto_lock"))
     top_n = int(j.get("top_n") or 3)
     bands = [int(b) for b in j.get("bands", []) if int(b) in S.allowed]
@@ -1589,35 +1608,60 @@ def api_logcsv():
 
 
 # ---------- speed test (from this PC through the router)
-SPEED = {"running": False, "mbps": None, "progress": 0, "t": None}
+SPEED = {"running": False, "mbps": None, "progress": 0, "t": None, "error": None}
+
+SPEED_SOURCES = [
+    ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=25000000"),
+    ("OVH", "https://proof.ovh.net/files/100Mb.dat"),
+    ("Hetzner", "https://ash-speed.hetzner.com/100MB.bin"),
+]
 
 
-def run_speed():
-    SPEED.update(running=True, progress=0, mbps=None)
-    total, t0 = 0, time.time()
-    try:
-        while time.time() - t0 < 12:
-            with urllib.request.urlopen(f"https://speed.cloudflare.com/__down?bytes=25000000&r={time.time()}", timeout=15) as r:
-                while True:
+def measure_speed(budget=12.0, on_progress=None):
+    """قياس التحميل من عدة مصادر بالترتيب: يقبل القياس الجزئي ويرجع (mbps, error)."""
+    total, t0, last_err = 0, time.time(), ""
+    for name, url in SPEED_SOURCES:
+        if time.time() - t0 >= budget:
+            break
+        try:
+            sep = "&r=" if "?" in url else "?r="
+            with urllib.request.urlopen(url + sep + str(time.time()), timeout=12) as r:
+                while time.time() - t0 < budget:
                     chunk = r.read(262144)
                     if not chunk:
                         break
                     total += len(chunk)
-                    el = time.time() - t0
-                    SPEED["mbps"] = round(total * 8 / el / 1e6, 1)
-                    SPEED["progress"] = min(100, round(el / 12 * 100))
-                    if el > 12:
-                        break
-    except Exception as e:
-        if SPEED["mbps"] is None:
-            SPEED["mbps"] = -1
+                    if on_progress:
+                        on_progress(total, t0)
+        except Exception as e:
+            last_err = "%s — %s: %s" % (name, type(e).__name__, str(e)[:100])
+            if total >= 2_000_000:  # قياس جزئي كافٍ قبل انقطاع المصدر
+                break
+            continue
+    el = time.time() - t0
+    if total >= 2_000_000:
+        return round(total * 8 / max(0.01, el) / 1e6, 1), ""
+    return None, last_err or "لم تصل أي بيانات من مصادر القياس"
+
+
+def run_speed():
+    SPEED.update(running=True, progress=0, mbps=None, error=None)
+    def prog(total, start):
+        el = time.time() - start
+        SPEED["mbps"] = round(total * 8 / max(0.01, el) / 1e6, 1)
+        SPEED["progress"] = min(100, round(el / 12 * 100))
+    mbps, err = measure_speed(12.0, prog)
+    SPEED["mbps"] = mbps if mbps is not None else -1
+    SPEED["error"] = err or None
     SPEED.update(running=False, progress=100, t=time.time())
-    log(f"قياس السرعة: {SPEED['mbps']} ميجابت/ث")
+    log(f"قياس السرعة: {SPEED['mbps']} ميجابت/ث" + (f" — السبب: {err}" if err else ""))
 
 
 @app.post("/api/speedtest")
 @admin_required
 def api_speed_start():
+    if S.scan["running"]:
+        return jsonify(error="busy", message="فحص الترددات يعمل الآن ويقطع الاتصال — أعد القياس بعد انتهائه"), 409
     if not SPEED["running"]:
         threading.Thread(target=run_speed, daemon=True).start()
     return jsonify(ok=True)

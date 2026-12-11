@@ -646,16 +646,24 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
         try:
             cli.device.information()
             out["login"] = True
-            # فحص قراءة فقط: هل يدعم الفيرموير قفل ترددات 5G مباشرة (net/lock-freq)؟
-            try:
-                lf = cli.monitoring._session.get("net/lock-freq")
-                out["nr_lock"] = True
-                out["nr_lock_detail"] = str(lf)[:200]
-            except Exception as e:
-                out["nr_lock"] = False
-                m = re.search(r"(\d{6})", str(e))
-                out["nr_lock_code"] = m.group(1) if m else ""
-                out["nr_lock_detail"] = ("%s: %s" % (type(e).__name__, e))[:200]
+            # فحوص قراءة فقط: ماذا يدعم الفيرموير فعلاً (قفل 5G، معلومات الخلية والدمج)؟
+            probes = {}
+            detail = {}
+            for ep, key in (("net/lock-freq", "nr_lock"), ("net/cell-info", "cell_info"),
+                            ("net/lte-band-info", "lte_band_info"), ("device/sec-cell-info", "sec_cell_info"),
+                            ("net/ca-scell-info", "ca_scell_info")):
+                try:
+                    d = cli.monitoring._session.get(ep)
+                    probes[key] = True
+                    detail[key] = str(d)[:300]
+                except Exception as e:
+                    probes[key] = False
+                    m = re.search(r"(\d{6})", str(e))
+                    detail[key] = (m.group(1) if m else type(e).__name__)
+            out["probes"] = probes
+            out["probe_detail"] = detail
+            out["nr_lock"] = probes.get("nr_lock")
+            out["nr_lock_detail"] = detail.get("nr_lock", "")
         except Exception as e:
             out["login"] = False
             m = re.search(r"(\d{6})", str(e))
