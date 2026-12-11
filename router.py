@@ -627,7 +627,8 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
     """
     from huawei_lte_api.Connection import Connection
     from huawei_lte_api.Client import Client
-    out = {"reachable": False, "state": None, "state_error": "", "login": None, "code": "", "error": ""}
+    out = {"reachable": False, "state": None, "state_error": "", "login": None, "code": "", "error": "",
+           "nr_lock": None, "nr_lock_code": "", "nr_lock_detail": ""}
     full = url if str(url).startswith("http") else "http://" + str(url)
     if not full.endswith("/"):
         full += "/"
@@ -645,6 +646,16 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
         try:
             cli.device.information()
             out["login"] = True
+            # فحص قراءة فقط: هل يدعم الفيرموير قفل ترددات 5G مباشرة (net/lock-freq)؟
+            try:
+                lf = cli.monitoring._session.get("net/lock-freq")
+                out["nr_lock"] = True
+                out["nr_lock_detail"] = str(lf)[:200]
+            except Exception as e:
+                out["nr_lock"] = False
+                m = re.search(r"(\d{6})", str(e))
+                out["nr_lock_code"] = m.group(1) if m else ""
+                out["nr_lock_detail"] = ("%s: %s" % (type(e).__name__, e))[:200]
         except Exception as e:
             out["login"] = False
             m = re.search(r"(\d{6})", str(e))

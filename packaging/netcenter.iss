@@ -1,7 +1,7 @@
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.4.1"
+  #define AppVer "7.4.2"
 #endif
 
 [Setup]

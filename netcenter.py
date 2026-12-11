@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.1"
+VERSION = "7.4.2"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1130,6 +1130,10 @@ def api_router_login_test():
         msg = "الراوتر أجاب برفض عام (100002) — غالباً قفل مؤقت من محاولات سابقة، انتظر حتى ينتهي."
     else:
         msg = "تعذّر الدخول والسبب غير محدد — أعد الفحص بعد انتهاء القفل المؤقت."
+    if r.get("login") and r.get("nr_lock") is True:
+        msg += " وفحص 5G: راوترك يدعم قفل ترددات الجيل الخامس مباشرة (net/lock-freq) — نضيفها لك في الإصدار القادم."
+    elif r.get("login") and r.get("nr_lock") is False:
+        msg += " وفحص 5G: راوترك لا يتيح قفل ترددات الجيل الخامس مباشرة — تردد n78 يتبع تردد 4G المقفل تلقائياً."
     r["message"] = msg
     if r.get("login"):
         S.auth_dead = False

@@ -1,4 +1,4 @@
-مركز الشبكة NetCenter 7.4.1 — كل الأكواد في ملف واحد
+مركز الشبكة NetCenter 7.4.2 — كل الأكواد في ملف واحد
 ======================================================================
 
 قائمة الملفات:
@@ -45,6 +45,8 @@
   mobile/plugins/netcenter-vpn/scripts/embed-openvpn.sh
   packaging/licenses/OpenVPN-LICENSE.txt
   packaging/licenses/OpenVPN-SOURCE.txt
+
+
 
 ########################################################################
 ### FILE: .gitignore
@@ -428,7 +430,7 @@ data-ciphers-fallback AES-128-CBC
 import base64
 import json
 
-AGENT_VERSION = "7.4.1"
+AGENT_VERSION = "7.4.2"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''
@@ -848,7 +850,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.1"
+VERSION = "7.4.2"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -1931,6 +1933,10 @@ def api_router_login_test():
         msg = "الراوتر أجاب برفض عام (100002) — غالباً قفل مؤقت من محاولات سابقة، انتظر حتى ينتهي."
     else:
         msg = "تعذّر الدخول والسبب غير محدد — أعد الفحص بعد انتهاء القفل المؤقت."
+    if r.get("login") and r.get("nr_lock") is True:
+        msg += " وفحص 5G: راوترك يدعم قفل ترددات الجيل الخامس مباشرة (net/lock-freq) — نضيفها لك في الإصدار القادم."
+    elif r.get("login") and r.get("nr_lock") is False:
+        msg += " وفحص 5G: راوترك لا يتيح قفل ترددات الجيل الخامس مباشرة — تردد n78 يتبع تردد 4G المقفل تلقائياً."
     r["message"] = msg
     if r.get("login"):
         S.auth_dead = False
@@ -4996,7 +5002,8 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
     """
     from huawei_lte_api.Connection import Connection
     from huawei_lte_api.Client import Client
-    out = {"reachable": False, "state": None, "state_error": "", "login": None, "code": "", "error": ""}
+    out = {"reachable": False, "state": None, "state_error": "", "login": None, "code": "", "error": "",
+           "nr_lock": None, "nr_lock_code": "", "nr_lock_detail": ""}
     full = url if str(url).startswith("http") else "http://" + str(url)
     if not full.endswith("/"):
         full += "/"
@@ -5014,6 +5021,16 @@ def huawei_login_probe(url: str, user: str, pw: str) -> dict:
         try:
             cli.device.information()
             out["login"] = True
+            # فحص قراءة فقط: هل يدعم الفيرموير قفل ترددات 5G مباشرة (net/lock-freq)؟
+            try:
+                lf = cli.monitoring._session.get("net/lock-freq")
+                out["nr_lock"] = True
+                out["nr_lock_detail"] = str(lf)[:200]
+            except Exception as e:
+                out["nr_lock"] = False
+                m = re.search(r"(\d{6})", str(e))
+                out["nr_lock_code"] = m.group(1) if m else ""
+                out["nr_lock_detail"] = ("%s: %s" % (type(e).__name__, e))[:200]
         except Exception as e:
             out["login"] = False
             m = re.search(r"(\d{6})", str(e))
@@ -6846,12 +6863,12 @@ jobs:
           "latest MSI: $($m.Value)"
           Invoke-WebRequest $m.Value -OutFile dist\openvpn-amd64.msi -TimeoutSec 300
 
-      - name: Python edition zip (NetCenter-Python-7.4.1.zip)
+      - name: Python edition zip (NetCenter-Python-7.4.2.zip)
         shell: pwsh
         run: |
           New-Item -ItemType Directory staging | Out-Null
           Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging','staging','dist','build' } | Copy-Item -Destination staging -Recurse
-          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.4.1.zip
+          Compress-Archive -Path staging\* -DestinationPath dist\NetCenter-Python-7.4.2.zip
           Remove-Item staging -Recurse -Force
 
       - name: Installer (Inno Setup)
@@ -6859,9 +6876,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          $env:NC_VERSION = '7.4.1'
+          $env:NC_VERSION = '7.4.2'
           & $iscc packaging\netcenter.iss
-          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.4.1.zip
+          Compress-Archive -Path dist\NetCenter\* -DestinationPath dist\NetCenter-Portable-7.4.2.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NetCenter-Windows
@@ -6894,7 +6911,7 @@ jobs:
           npx cap add android
           npx @capacitor/assets generate --android --iconBackgroundColor '#0d1110' --splashBackgroundColor '#0d1110' || echo "icons step skipped"
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode 1/versionCode 741/; s/versionName "1.0"/versionName "7.4.1"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 742/; s/versionName "1.0"/versionName "7.4.2"/' android/app/build.gradle
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/' android/variables.gradle
           npx cap sync android
       - name: Embed the free OpenVPN engine (ics-openvpn v0.7.51, GPLv2)
@@ -6912,13 +6929,13 @@ jobs:
             ./gradlew assembleRelease --no-daemon -Pandroid.injected.signing.store.file=$RUNNER_TEMP/nc.jks \
               -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias=netcenter \
               -Pandroid.injected.signing.key.password="$KS_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.4.1.apk
+            cp app/build/outputs/apk/release/app-release.apk ../NetCenter-7.4.2.apk
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.4.1.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../NetCenter-7.4.2.apk
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: NetCenter-Android, path: mobile/NetCenter-7.4.1.apk }
+        with: { name: NetCenter-Android, path: mobile/NetCenter-7.4.2.apk }
 
   release:
     needs: [windows, android]
@@ -6935,11 +6952,11 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **مركز الشبكة NetCenter 7.4.1**
-            - `NetCenter-Setup-7.4.1.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
-            - `NetCenter-Portable-7.4.1.zip` — نسخة بدون تثبيت.
-            - `NetCenter-Python-7.4.1.zip` — نسخة بايثون (Start-NetCenter.bat).
-            - `NetCenter-7.4.1.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
+            **مركز الشبكة NetCenter 7.4.2**
+            - `NetCenter-Setup-7.4.2.exe` — مثبّت ويندوز الكامل (يثبّت OpenVPN المجاني تلقائياً).
+            - `NetCenter-Portable-7.4.2.zip` — نسخة بدون تثبيت.
+            - `NetCenter-Python-7.4.2.zip` — نسخة بايثون (Start-NetCenter.bat).
+            - `NetCenter-7.4.2.apk` — تطبيق أندرويد (اتصال VPN مباشر من التطبيق).
             - آيفون: افتح رابط الخادم في Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وللـ VPN ثبّت تطبيق OpenVPN Connect واستورد ملف .ovpn من صفحة VPN في البرنامج.
 
 ########################################################################
@@ -7185,7 +7202,7 @@ jobs:
 
           # 7.3: update check (repo may be private -> error allowed, version must read)
           $up = Invoke-RestMethod "$B/api/update" -WebSession $W
-          if ($up.current -ne '7.4.1') { throw "unexpected version $($up.current)" }
+          if ($up.current -ne '7.4.2') { throw "unexpected version $($up.current)" }
           "update route OK (current $($up.current); latest: $($up.latest))"
 
           # 7.3: per-device speed limit set/clear (set_limit)
@@ -7506,7 +7523,7 @@ if(!q.has('pick')&&last){probe(last,2500).then(j=>{if(j)location.href=last+'/'})
 ; Inno Setup 6 — مثبّت مركز الشبكة
 #define AppVer GetEnv("NC_VERSION")
 #if AppVer == ""
-  #define AppVer "7.4.1"
+  #define AppVer "7.4.2"
 #endif
 
 [Setup]
@@ -8917,7 +8934,7 @@ V.internet={
      <a class="btn soft wide" href="${esc(T.login)}" target="_blank" rel="noopener">${ic('router',18)} صفحة الراوتر لضبط إعداداته يدوياً</a>`}return}
   const sg=(l,v,u,q,min,max)=>`<div class="sig"><span class="muted">${l}</span><div class="meter"><i style="width:${v==null?0:Math.max(4,Math.min(100,(v-min)/(max-min)*100))}%;background:${q==null?'var(--line)':['var(--red)','var(--amb)','var(--acc)','var(--acc)'][q]}"></i></div><b class="num">${v==null?'–':v+' '+u}</b></div>`;
   $('#i5h').innerHTML=S.has5g?`<b>${esc(S.nr)}</b>${S.nrBw?' · '+S.nrBw+'MHz':''}`:'غير متصل';
-  $('#i5').innerHTML=S.has5g?sg('النقاء',S.nrSinr,'dB',Q.sinr(S.nrSinr),-10,30)+sg('القوة',S.nrRsrp,'dBm',Q.rsrp(S.nrRsrp),-120,-60)+sg('الجودة',S.nrRsrq,'dB',null,-20,-3):'<p class="muted">لا يوجد اتصال 5G الآن. القفل على تردد 4G لا يدعم 5G يفصله.</p>';
+  $('#i5').innerHTML=S.has5g?sg('النقاء',S.nrSinr,'dB',Q.sinr(S.nrSinr),-10,30)+sg('القوة',S.nrRsrp,'dBm',Q.rsrp(S.nrRsrp),-120,-60)+sg('الجودة',S.nrRsrq,'dB',null,-20,-3)+'<p class="muted" style="margin:8px 0 0">تردد 5G مثل n78 يلتصق تلقائياً فوق تردد 4G المقفل، واختيار أفضل ترددات 4G بالفحص التلقائي هو طريقة توجيهه — قفله المباشر غير متاح من هواوي لهذا الراوتر.</p>':'<p class="muted">لا يوجد اتصال 5G الآن. القفل على تردد 4G لا يدعم 5G يفصله، وتردد 5G مثل n78 يتبع تردد 4G تلقائياً.</p>';
   $('#i4h').innerHTML=S.lteBand?`<b>B${S.lteBand}</b>${T.bandInfo[S.lteBand]?' · '+T.bandInfo[S.lteBand]:''}${S.lteBw?' · '+S.lteBw+'MHz':''}`:'–';
   $('#i4').innerHTML=sg('النقاء',S.sinr,'dB',Q.sinr(S.sinr),-10,30)+sg('القوة',S.rsrp,'dBm',Q.rsrp(S.rsrp),-120,-60)+sg('الجودة',S.rsrq,'dB',null,-20,-3);
   $('#iMode').innerHTML=T.locked?`<span class="badge a">مقفل: ${T.lockedBands.map(b=>'B'+b).join('+')}</span>`:'<span class="badge g">تلقائي</span>';
@@ -9894,6 +9911,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 In addition, as a special exception, the copyright holders give
 permission to link the code of portions of this program with the
 OpenSSL library.
+
 
 ########################################################################
 ### FILE: mobile/plugins/netcenter-vpn/package.json
