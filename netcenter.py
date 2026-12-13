@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "9.0.1"
+VERSION = "9.0.2"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 

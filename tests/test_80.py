@@ -65,7 +65,7 @@ def test_tools_companion():
     assert tools["openvpn"]["kind"] == "builtin"
     assert c.post("/api/tools/install", json={"id": "cloudflared"}).status_code == 200
     assert c.post("/api/tools/install", json={"id": "cellmapper"}).status_code == 400
-    assert NC.VERSION == "9.0.1"
+    assert NC.VERSION == "9.0.2"
 
 
 def test_tool_exe_off_path():

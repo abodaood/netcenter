@@ -552,6 +552,14 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
             time.sleep(1)
             txt = logf.read_text(errors="ignore") if logf.exists() else ""
             if "Initialization Sequence Completed" in txt:
+                # انتظر حتى يعمل DNS عبر النفق (يتأخر ثوانٍ بعد الاتصال على بعض الخوادم)
+                import socket as _so
+                for _ in range(10):
+                    try:
+                        _so.getaddrinfo("www.google.com", 443)
+                        break
+                    except OSError:
+                        time.sleep(1)
                 return True
             if self._ovpn.poll() is not None or "AUTH_FAILED" in txt or "Exiting due to fatal error" in txt:
                 break
