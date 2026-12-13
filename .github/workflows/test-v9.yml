@@ -125,8 +125,16 @@ jobs:
                   break
               except Exception as e:
                   print(f"FAILED {s['cc']} {s['ip']}: {str(e)[:250]}")
+                  try:
+                      lg = (N.SRV._ovpn_dir() / "openvpn.log").read_text(errors="ignore").splitlines()
+                      for l in lg[-14:]:
+                          print("   | " + l[:220])
+                  except Exception as ee:
+                      print("   no log", ee)
           print("REAL VPN RESULT:", "PASS" if ok else "FAIL")
-          print("diag:", json.dumps(N.SRV.vpn_diagnostics(), ensure_ascii=False)[:1500])
+          import subprocess
+          print("tapctl list:", subprocess.run([r"C:\\NC\\tools\\openvpn\\tapctl.exe", "list"], capture_output=True, text=True).stdout)
+          print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-NetAdapter | Format-Table Name,InterfaceDescription,Status,DriverProvider -AutoSize | Out-String -Width 200"], capture_output=True, text=True).stdout)
           '@ | Set-Content C:\NC\v.py -Encoding utf8
           & C:\NC\.venv\Scripts\python.exe C:\NC\v.py
       - name: Console + log
