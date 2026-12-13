@@ -440,13 +440,19 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
             lib.WintunCreateAdapter.restype = ctypes.c_void_p
             lib.WintunCreateAdapter.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p]
             lib.WintunCloseAdapter.argtypes = [ctypes.c_void_p]
-            handle = lib.WintunCreateAdapter(self.ADAPTER, "NetCenter", None)
+            # المحوّل يبقى موجوداً فقط ما دام مقبضه مفتوحاً: WintunCloseAdapter يحذف
+            # المحوّل الذي أُنشئ بـ WintunCreateAdapter (سبب «There are no ... Wintun
+            # adapters» في 9.0.1). لذلك نحتفظ بالمقبض مفتوحاً طوال عمل البرنامج.
+            h = getattr(WinServer, "_wintun_handle", None)
+            if h:
+                return True, "المحوّل جاهز"
+            lib.WintunOpenAdapter.restype = ctypes.c_void_p
+            lib.WintunOpenAdapter.argtypes = [ctypes.c_wchar_p]
+            handle = lib.WintunOpenAdapter(self.ADAPTER) or lib.WintunCreateAdapter(self.ADAPTER, "Wintun", None)
             if not handle:
                 err = ctypes.get_last_error()
                 return False, f"WintunCreateAdapter فشل (Win32 error {err})"
-            # إغلاق المقبض لا يحذف المحوّل؛ يبقى مسجلاً في ويندوز ليفتحه
-            # OpenVPN لاحقاً عبر --dev-node بنفس الاسم.
-            lib.WintunCloseAdapter(handle)
+            WinServer._wintun_lib, WinServer._wintun_handle = lib, handle
             return True, "أُنشئ المحوّل وثُبّت تعريف Wintun من wintun.dll المدمجة"
         except OSError as e:
             # غالباً بايثون 32-بت لا يستطيع تحميل DLL بصيغة amd64
@@ -462,8 +468,8 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
         يعمل حتى لو لم يُثبَّت OpenVPN على الجهاز أبداً) ← tapctl كاحتياط
         (ينجح فقط إن كانت حزمة التعريف في مخزن تعريفات ويندوز أصلاً)."""
         tapctl = self._tapctl()
-        if tapctl and self._adapter_exists(tapctl):
-            return True, "المحوّل موجود"
+        if getattr(WinServer, "_wintun_handle", None):
+            return True, "المحوّل جاهز"
         ok, why = self._create_adapter_via_wintun_dll()
         if ok:
             return True, why
@@ -520,6 +526,9 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
         # تنظيف توجيهات VPN Gate التي تعلّق الاتصال: resolv-retry infinite يجعل
         # OpenVPN يعيد المحاولة للأبد فلا يفشل ولا ينجح، وغياب بيانات الدخول
         # يجعله ينتظر إدخالاً تفاعلياً في نافذة مخفية (السبب الرئيسي لتعطّل VPN)
+        # بيانات الدخول vpn/vpn تُرسل فقط إن طلبها ملف الخادم (auth-user-pass غير معلّق)؛
+        # إرسالها لخوادم VPN Gate المجهولة يجعل كثيراً منها يرد AUTH_FAILED
+        needs_auth = bool(re.search(r"(?m)^\s*auth-user-pass\b", config))
         body = re.sub(r"(?m)^\s*(cipher|data-ciphers|data-ciphers-fallback|resolv-retry|auth-user-pass|verb|connect-retry.*|block-outside-dns)\b.*$\n?", "", config)
         extra = ("\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
                  "\ndata-ciphers-fallback AES-128-CBC\nresolv-retry 3\nconnect-retry 2 5"
@@ -535,8 +544,9 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
             logf.unlink()
         # Wintun: محوّل مدمج في wintun.dll بجانب openvpn.exe — يُثبّت تعريفه
         # تلقائياً عند أول اتصال (يحتاج مديراً)، فلا حاجة لمثبّت OpenVPN أصلاً
-        self._ovpn = subprocess.Popen([exe, "--config", str(cfg), "--auth-user-pass", str(auth),
-                                       "--windows-driver", "wintun", "--dev-node", "NetCenter Wintun",
+        args = [exe, "--config", str(cfg)] + (["--auth-user-pass", str(auth)] if needs_auth else [])
+        self._ovpn = subprocess.Popen(args + [
+                                       "--windows-driver", "wintun", "--dev-node", self.ADAPTER,
                                        "--log", str(logf)], cwd=str(Path(exe).parent),
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
         (d / "server.txt").write_text(server)
