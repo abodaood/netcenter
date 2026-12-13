@@ -14,7 +14,7 @@
 import base64
 import json
 
-AGENT_VERSION = "7.4.4"
+AGENT_VERSION = "9.0.0"
 
 # ---------------------------------------------------------------- agent.ps1 (SYSTEM)
 AGENT_PS = r'''

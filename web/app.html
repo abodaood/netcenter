@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>مركز الشبكة</title>
+<title>مركز الشبكة 8</title>
 <meta name="theme-color" content="#0a0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -45,6 +45,30 @@ h1,h2,h3{margin:0;line-height:1.2}
 .num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+
+<style>
+/* NetCenter 8 — لوحة مؤشرات: كحلي عميق، سماوي كهربائي، أرقام أحادية المسافة */
+:root{--bg:#060a13;--bg2:#0a101d;--card:#0d1524;--card2:#131e33;--glass:rgba(10,16,29,.82);
+ --ink:#e8f1fb;--mute:#8fa3bd;--line:rgba(125,180,255,.13);--line2:rgba(125,180,255,.24);
+ --acc:#2dd4bf;--acc2:rgba(45,212,191,.13);--gold:#38bdf8;--gold2:rgba(56,189,248,.13);--blue:#38bdf8;
+ --sh:0 1px 0 rgba(255,255,255,.03) inset,0 20px 44px -20px rgba(0,0,0,.75)}
+body{background:radial-gradient(1100px 560px at 88% -12%,rgba(56,189,248,.13),transparent 60%),radial-gradient(900px 520px at -12% 112%,rgba(45,212,191,.10),transparent 60%),var(--bg)}
+.card,.kpi,.gauge,.big{border-radius:18px}
+.card h2{letter-spacing:-.2px}
+.num{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:-.4px}
+.tabbar button.on{color:var(--gold)}
+.brand i,.logo{background:linear-gradient(135deg,#0ea5e9,#2dd4bf)!important}
+.btn.acc{background:linear-gradient(135deg,#0ea5e9,#14b8a6)}
+.seg button.on{color:var(--gold)!important}
+.ind{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.ind .cell{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 13px}
+.ind .cell small{display:block;color:var(--mute);font-size:12.5px}
+.ind .cell b{font-size:19px;line-height:1.3}
+.ind .cell .bar{height:5px;border-radius:9px;background:var(--bg2);margin-top:7px;overflow:hidden}
+.ind .cell .bar i{display:block;height:100%;border-radius:9px;transition:width .7s}
+pre.raw{direction:ltr;text-align:left;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px;font-size:12.5px;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-word}
+.smsrow{border-bottom:1px solid var(--line);padding:10px 2px}.smsrow:last-child{border:0}
+</style>
 </head>
 <body>
 <style>
@@ -61,7 +85,7 @@ h1,h2,h3{margin:0;line-height:1.2}
 .alertc b{display:block}.alertc .x{margin-inline-start:auto;border:0;background:none;font-size:20px;cursor:pointer;color:inherit;min-width:32px}
 .rlist .row{border-bottom:1px solid var(--line)}.rlist .row:last-child{border:0}
 main{padding:4px 16px calc(96px + var(--sab));max-width:980px;width:100%;margin:0 auto}
-.tabbar{position:fixed;bottom:0;left:0;right:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sab))}
+.tabbar{position:fixed;bottom:0;left:0;right:0;z-index:30;display:grid;grid-template-columns:repeat(6,1fr);background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sab))}
 .tabbar button{border:0;background:none;display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:11.5px;color:var(--mute);cursor:pointer;border-radius:12px;min-height:50px}
 .tabbar button svg{width:24px;height:24px}
 .tabbar button.on{color:var(--gold);font-weight:600}.tabbar button.on svg{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--gold) 55%,transparent))}
@@ -233,6 +257,30 @@ section.v{animation:fade .25s ease}
 .dmeta{flex:1;min-width:0}.dmeta .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dmeta .d{font-size:13px;color:var(--mute);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .chev{color:var(--mute);width:18px;height:18px;flex:none}
+/* vpn (Avira-style) + towers map */
+.vpnh{text-align:center}
+.vpnring{width:168px;height:168px;margin:14px auto 10px;border-radius:50%;display:grid;place-items:center;
+ background:conic-gradient(var(--line2) 0 100%);padding:10px;transition:background .4s}
+.vpnring.on{background:conic-gradient(var(--acc) 0 100%);box-shadow:0 0 44px -6px var(--acc)}
+.vpnring.busy{background:conic-gradient(var(--amb) 0 35%,var(--line2) 35% 100%);animation:vpnspin 1.1s linear infinite}
+.vpnring.fail{background:conic-gradient(var(--red) 0 100%)}
+@keyframes vpnspin{to{transform:rotate(360deg)}}
+.vpnpower{width:100%;height:100%;border-radius:50%;border:1px solid var(--line);background:var(--card2);
+ color:var(--ink);font-size:58px;cursor:pointer;animation:none}
+.vpnring.busy .vpnpower{animation:vpnspinr 1.1s linear infinite}
+@keyframes vpnspinr{to{transform:rotate(-360deg)}}
+.vpnstate{font-size:19px;font-weight:700}
+.twmap{position:relative;height:380px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--card2)}
+.twempty{display:grid;place-items:center;height:100%;color:var(--mute)}
+.twpin{position:absolute;transform:translate(-50%,-100%);background:none;border:0;font-size:24px;cursor:pointer;
+ filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));z-index:3;padding:0}
+.twpin.near{font-size:34px}
+.twme{position:absolute;width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;
+ transform:translate(-50%,-50%);box-shadow:0 0 0 6px color-mix(in srgb,var(--blue) 30%,transparent);z-index:4}
+.twnorth{position:absolute;top:10px;inset-inline-end:12px;background:var(--card);border:1px solid var(--line);
+ border-radius:99px;padding:2px 10px;font-size:12.5px;z-index:5}
+.twattr{position:absolute;bottom:6px;inset-inline-start:8px;font-size:11px;color:#333;background:rgba(255,255,255,.75);
+ border-radius:6px;padding:1px 6px;z-index:5}
 /* bands */
 .bandgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .bchip{border:1.5px solid var(--line);background:var(--card2);border-radius:14px;padding:9px 8px;text-align:center;cursor:pointer;min-height:58px}
@@ -374,6 +422,7 @@ const I={
  router:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 13l-2-6M16 13l2-6"/>',
  search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  chev:'<path d="M15 6l-6 6 6 6"/>',
+ shield:'<path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
  wifi:'<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"/>',
@@ -394,7 +443,7 @@ const KIND={pc:'كمبيوتر',phone:'جوال',iphone:'آيفون/آيباد',
 
 /* ============================================================ state */
 const ST={view:'home',status:null,devices:[],caps:{},dhcp:null,filter:'all',q:'',hist:[],sel:new Set(),topN:2,timer:null,state:null};
-const TABS=[['home','الرئيسية','home'],['devices','الشبكة و IP','devices'],['server','مجموعة العمل','users'],['internet','الراوتر','router'],['more','الإعدادات','gear']];
+const TABS=[['home','الرئيسية','home'],['devices','الشبكة و IP','devices'],['shield','الحماية VPN','shield'],['server','مجموعة العمل','users'],['internet','الراوتر','router'],['more','الإعدادات','gear']];
 $('#tabbar').innerHTML=TABS.map(([k,l,i])=>`<button data-v="${k}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`).join('');
 $('#tabbar').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
 $('#hRouter').onclick=()=>routerSheet();
@@ -513,7 +562,7 @@ async function doFix(a){try{
   if(a.fix==='repair'||a.fix==='repair_net'){const r=await api('/api/repair',{body:{mac:a.mac||'',net:a.fix==='repair_net'}});closeSheet();jobFollow(r.job,'إصلاح الشبكة');return}
   if(a.fix==='restart_pc'){await api('/api/fleet/cmd',{body:{type:'restart',macs:[a.mac]}});toast('أُرسل أمر إعادة التشغيل — يُنفّذ خلال دقيقتين',4000);return}
   if(a.fix==='ipmap'){closeSheet();ST.view='devices';ST.dvt='ip';location.hash='devices';render();return}
-  if(a.fix==='vpn'){try{await api('/api/vpn',{body:{action:'connect',target:'pc',ip:a.ip}});closeSheet();toast('تم الاتصال بالـ VPN',4000)}catch(x){closeSheet();ST.view='internet';ST.isub='vpn';location.hash='internet';render()}return}
+  if(a.fix==='vpn'){try{await api('/api/vpn',{body:{action:'connect',target:'pc',cc:a.cc||'',ip:a.ip}});closeSheet();ST.view='shield';location.hash='shield';render()}catch(x){closeSheet();ST.view='shield';location.hash='shield';render()}return}
  }catch(e){toast(e.message,5000)}}
 async function jobFollow(jid,title){
  openSheet(`<h2 style="font-size:18px;margin:0 0 10px">${esc(title)}</h2><div id="jSt" class="muted" style="margin-bottom:6px">يعمل…</div><div class="log" id="jLog" style="font-size:13px;max-height:45vh;overflow:auto"></div>`,async bd=>{
@@ -637,14 +686,22 @@ function drawMap(){
 }
 async function speedTest(){
   const b=$('#hSpeed');if(!b)return;b.disabled=true;
+  const ph={ping:'يقيس زمن الاستجابة…',download:'يقيس التحميل (4 مسارات)…',upload:'يقيس الرفع…',done:''};
   try{await api('/api/speedtest',{body:{}});
-    for(let i=0;i<40;i++){await sleep(700);const s=await api('/api/speedtest');const el=$('#hSpeedRes');if(!el)return;
-      el.innerHTML=s.mbps>0?`<b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> ميجابت/ث ${s.running?'· '+s.progress+'%':'· من هذا الكمبيوتر عبر الراوتر'}`:(s.running?'جارٍ القياس…':'تعذّر القياس — '+esc(s.error||'تحقق من الإنترنت'));
-      if(!s.running)break}
+    for(let i=0;i<70;i++){await sleep(700);const s=await api('/api/speedtest');const el=$('#hSpeedRes');if(!el)return;
+      if(s.running){el.innerHTML=`${ph[s.phase]||'جارٍ القياس…'} <b class="num">${s.progress||0}%</b>`
+        +(s.phase==='download'&&s.mbps>0?` · <b class="num">${s.mbps}</b> ميجابت/ث`:'')
+        +(s.phase==='upload'&&s.up>0?` · <b class="num">${s.up}</b> ميجابت/ث`:'')
+        +(s.ping!=null?` · بينق <b class="num">${s.ping}ms</b>`:'');continue}
+      el.innerHTML=s.mbps>0?`تحميل <b class="num" style="font-size:20px;color:var(--ink)">${s.mbps}</b> · رفع <b class="num" style="font-size:20px;color:var(--ink)">${s.up??'–'}</b> ميجابت/ث`
+        +(s.ping!=null?`<br>بينق <b class="num">${s.ping}ms</b>${s.jitter!=null?' · اهتزاز <b class="num">'+s.jitter+'ms</b>':''}`:'')
+        +`<br><small>من هذا الكمبيوتر عبر الراوتر${s.source?' · '+esc(s.source):''}</small>`
+        +(s.error?`<br><small>${esc(s.error)}</small>`:'')
+        :'تعذّر القياس — '+esc(s.error||'تحقق من الإنترنت');
+      break}
   }catch(e){toast(e.message)}
   if($('#hSpeed'))$('#hSpeed').disabled=false;
 }
-
 /* ---------------- DEVICES */
 const devName=d=>d.alias||d.name||'جهاز بدون اسم';
 function devRow(d){
@@ -709,19 +766,25 @@ function devSheet(mac){
    <p class="muted" style="margin:0 0 8px">${caps().static===false?'يُثبَّت داخل الكمبيوتر إذا كان عليه العميل':'يحجزه الراوتر لهذا الجهاز دائماً، ويُثبَّت داخل الكمبيوتر إن كان عليه العميل'}${dh?` — داخل نطاق <span class="num">${esc(dh.start)} – ${esc(dh.end)}</span> أو خارجه ضمن الشبكة`:''}.</p>
    <div class="row" style="padding:0;gap:8px"><input id="sIp" dir="ltr" class="num" value="${esc(d.static?d.static.ip:d.ip||'')}" placeholder="192.168.8.50" inputmode="decimal">
      <button class="btn acc" id="sIpSave">حجز</button>${d.static?'<button class="btn soft" id="sIpDel">إلغاء</button>':''}</div></div>
-   <div class="${caps().limits?'':'hide'}"><h3 style="font-size:16px;margin:20px 0 6px">حد السرعة لهذا الجهاز</h3>
-   <p class="muted" style="margin:0 0 8px">بالميجابت — اتركه فارغاً أو 0 لإلغاء الحد.${d.limit?` الحالي: تنزيل <b class="num">${d.limit.down||'∞'}</b> / رفع <b class="num">${d.limit.up||'∞'}</b>`:''}</p>
-   <div class="row" style="padding:0;gap:8px"><input id="sLd" class="num" inputmode="decimal" placeholder="تنزيل" value="${d.limit&&d.limit.down||''}"><input id="sLu" class="num" inputmode="decimal" placeholder="رفع" value="${d.limit&&d.limit.up||''}">
-     <button class="btn acc" id="sLim">تطبيق</button></div>
-   <div class="btns" style="margin-top:8px;gap:6px">${[1,5,10,50].map(v=>`<button class="btn sm ghost prLim" data-v="${v}">${v}</button>`).join('')}<button class="btn sm ghost prLim" data-v="0">بلا حد</button></div></div>
+   <div><h3 style="font-size:16px;margin:20px 0 6px">⚡ تحديد سرعة هذا الجهاز</h3>
+   <p class="muted" style="margin:0 0 8px">${caps().limits?'يُطبَّق فوراً من الراوتر.':'راوترك الحالي لا يكشف QoS لكل جهاز، فيُحفظ الحد هنا ويُطبَّق فور توفر بوابة MikroTik — والحظر والجدولة يعملان الآن.'}${d.limit?` الحالي: تنزيل <b class="num">${d.limit.down||'∞'}</b> / رفع <b class="num">${d.limit.up||'∞'}</b> ميجابت`:''}</p>
+   <button class="btn acc wide" id="sLim2">⚡ ضبط تلقائي: 2 ميجا تنزيل</button>
+   <div class="row" style="padding:0;gap:8px;margin-top:10px">
+     <input id="sLd" class="num" inputmode="decimal" placeholder="تنزيل مخصص (ميجا)" value="${d.limit&&d.limit.down||''}">
+     <input id="sLu" class="num" inputmode="decimal" placeholder="رفع (ميجا)" value="${d.limit&&d.limit.up||''}">
+     <button class="btn soft" id="sLim">تطبيق</button></div>
+   <div class="btns" style="margin-top:8px;gap:6px">${[1,2,5,10,50].map(v=>`<button class="btn sm ghost prLim" data-v="${v}">${v} ميجا</button>`).join('')}<button class="btn sm ghost prLim" data-v="0">بلا حد</button></div></div>
    <div class="btns ${caps().block===false?'hide':''}" style="margin-top:22px">${d.blocked?`<button class="btn acc wide" id="sBlk">فك الحظر وإرجاع الاتصال</button>`:`<button class="btn red wide" id="sBlk">${ic('lock',18)} حظر من الشبكة</button>`}</div>`,
   b=>{
    const showChk=r=>{const P={445:'مشاركة ملفات',3389:'سطح مكتب بعيد',9100:'طابعة',631:'طابعة IPP',80:'ويب',1433:'SQL'};
      b.querySelector('#sChkR').innerHTML=`<div class="alertc ${r.online?'g':'r'}" style="margin:0"><div><b>${r.online?'متصل ✓'+(r.ms!=null?' · '+r.ms+' ms':''):'لا يستجيب — قد يكون مطفأً أو جداره الناري يمنع'}</b>
        <span>${Object.entries(r.ports||{}).filter(([k,v])=>v).map(([k])=>P[k]||k).join(' · ')||'لا خدمات مفتوحة'}</span></div></div>`};
    if(ST.chk&&ST.chk[d.ip])showChk(ST.chk[d.ip]);
-   const lb=b.querySelector('#sLim');if(lb)lb.onclick=async()=>{try{await api('/api/devices/limit',{body:{mac:d.mac,ip:d.ip,name:devName(d),down:b.querySelector('#sLd').value,up:b.querySelector('#sLu').value}});toast('تم تطبيق حد السرعة');ST._dt=0}catch(e){toast(e.message)}};
-   b.querySelectorAll('.prLim').forEach(p=>p.onclick=()=>{const v=+p.dataset.v;b.querySelector('#sLd').value=v||'';b.querySelector('#sLu').value=v?Math.max(1,Math.round(v/5)):'';});
+   const lb=b.querySelector('#sLim');if(lb)lb.onclick=()=>applyLim(b.querySelector('#sLd').value,b.querySelector('#sLu').value);
+   const applyLim=async(down,up)=>{try{const r=await api('/api/devices/limit',{body:{mac:d.mac,ip:d.ip,name:devName(d),down,up}});
+     toast(r.applied?'تم تطبيق حد السرعة ✓':'حُفظ الحد — يُطبَّق عند توفر بوابة تدعم QoS',4500);ST._dt=0}catch(e){toast(e.message,5000)}};
+   const l2=b.querySelector('#sLim2');if(l2)l2.onclick=()=>applyLim(2,1);
+   b.querySelectorAll('.prLim').forEach(p=>p.onclick=()=>{const v=+p.dataset.v;b.querySelector('#sLd').value=v||'';b.querySelector('#sLu').value=v?Math.max(1,Math.round(v/5)):'';applyLim(v,v?Math.max(1,Math.round(v/5)):0)});
    const wb=b.querySelector('#sWol');if(wb)wb.onclick=async()=>{try{await api('/api/wol',{body:{mac:d.mac}});toast('أُرسل أمر التشغيل — يعمل إذا كانت خاصية Wake-on-LAN مفعّلة في الجهاز',5000)}catch(e){toast(e.message)}};
    b.querySelector('#sChk').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{const r=await api('/api/check',{body:{ip:d.ip}});ST.chk=ST.chk||{};ST.chk[d.ip]=r;showChk(r)}catch(err){toast(err.message)}btn.disabled=false};
    b.querySelector('#sRep').onclick=async()=>{try{const r=await api('/api/repair',{body:{mac:d.mac}});jobFollow(r.job,'إصلاح الشبكة — '+devName(d))}catch(e){toast(e.message,4000)}};
@@ -774,6 +837,99 @@ async function ipPlanSheet(){
 function showISub(){const k=ST.isub||'signal';$('#isig').classList.toggle('hide',k!=='signal');const el=$('#iother');if(k==='signal'){el.innerHTML='';return}el.innerHTML='<p class="muted">جارٍ القراءة…</p>';ISUB[k](el).catch(e=>{if(e.message!=='auth')el.innerHTML=`<div class="alertc r">${esc(e.message)}</div>`})}
 const msC=ms=>ms==null?'var(--red)':ms<60?'var(--acc)':ms<150?'var(--amb)':'var(--red)';
 const ISUB={
+ async tools(el){
+  const R=await api('/api/tools');
+  const badge=t=>t.installed===true?'<span class="badge g">جاهز ✓</span>':t.installed===false?'<span class="badge a">يحتاج تجهيزاً</span>':'<span class="badge b">خارجي</span>';
+  el.innerHTML=`<div class="alertc g"><b>كل خدمة وأداتها في مكان واحد</b><span>ثبّت الأداة من أيقونتها قبل بدء خدمتها، أو اترك البرنامج يثبّتها تلقائياً عند أول استخدام. ${R.windows?(R.admin?'البرنامج يعمل كمدير ✓':'البرنامج لا يعمل كمدير — التثبيت يحتاج Start-NetCenter-Admin.bat'):''}</span></div>
+   <div class="ind" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+   ${R.tools.map(t=>`<div class="cell" style="padding:16px">
+     <div style="font-size:34px;line-height:1">${t.icon}</div>
+     <div class="row" style="padding:6px 0 0"><b style="font-size:17px">${esc(t.name)}</b><span style="margin-inline-start:auto">${badge(t)}</span></div>
+     <div class="muted" style="font-size:13px">${esc(t.service)} · ${esc(t.need)}</div>
+     <p class="muted" style="margin:8px 0;font-size:14px">${esc(t.desc)}</p>
+     <div class="muted num" style="font-size:12.5px;direction:ltr;text-align:right;word-break:break-all">${esc(t.detail||'')}</div>
+     ${t.kind==='key'?`<div class="btns" style="margin-top:10px"><input id="ociKey" dir="ltr" placeholder="الصق مفتاح OpenCelliD" style="flex:2;min-height:42px"><button class="btn sm acc" id="ociSave" style="flex:1">حفظ المفتاح</button></div>`:''}
+     <div class="btns" style="margin-top:10px">
+       ${t.kind==='install'&&t.installed!==true?`<button class="btn acc" data-inst="${t.id}" style="flex:1">⬇ تثبيت الآن</button>`:''}
+       <a class="btn soft" style="flex:1" target="_blank" rel="noopener" href="${esc(t.url)}">${t.kind==='web'?'فتح ↗':t.kind==='key'?'التسجيل المجاني ↗':t.kind==='builtin'?(t.id==='bands'?'LTE H-Monitor ↗':'الموقع الرسمي ↗'):'الموقع الرسمي ↗'}</a>
+     </div></div>`).join('')}
+   </div>
+   <p class="muted" style="text-align:center">بايثون ${esc(R.python)} يعمل الآن — لا تحتاج تثبيت شيء آخر لتشغيل البرنامج نفسه.</p>`;
+  el.querySelectorAll('[data-inst]').forEach(b=>b.onclick=async()=>{
+   b.disabled=true;b.textContent='يبدأ التثبيت…';
+   try{const r=await api('/api/tools/install',{body:{id:b.dataset.inst}});jobFollow(r.job,'تثبيت الأداة');
+     setTimeout(()=>{if($('#iother'))ISUB.tools(el)},6000);
+   }catch(e){toast(e.message,5500);b.disabled=false;b.textContent='⬇ تثبيت الآن'}});
+  const ks=$('#ociSave');if(ks)ks.onclick=async()=>{
+   try{await api('/api/towers',{body:{action:'key',key:$('#ociKey').value.trim()}});toast('حُفظ مفتاح OpenCelliD ✓');ISUB.tools(el)}
+   catch(e){toast(e.message)}};
+ },
+ async dash(el){
+  const cell=(l,v,u,pct,col)=>`<div class="cell"><small>${l}</small><b class="num">${v==null||v===''?'–':v}${u?' <small style="display:inline">'+u+'</small>':''}</b>${pct!=null?`<div class="bar"><i style="width:${Math.max(3,Math.min(100,pct))}%;background:${col||'var(--acc)'}"></i></div>`:''}</div>`;
+  const paint=()=>{
+   const T=ST.status;if(!T||!$('#dashInd'))return;const S=T.status||{};
+   const q=(v,min,max)=>v==null?null:(v-min)/(max-min)*100;
+   const qc=v=>v==null?'var(--line)':v>=10?'var(--acc)':v>=0?'var(--amb)':'var(--red)';
+   $('#dashInd').innerHTML=
+    cell('المشغّل',esc(S.operator||'–'))+cell('الشبكة',S.connected?(S.has5g?'5G + 4G':'4G'):'غير متصل')+
+    cell('تردد 5G',S.nr?esc(S.nr):null,S.nrBw?S.nrBw+'MHz':'')+cell('تردد 4G',S.lteBand?'B'+S.lteBand:null,S.lteBw?'↓'+S.lteBw+'MHz':'')+
+    cell('عرض الرفع 4G',S.lteUlBw,'MHz')+cell('RSSI',S.rssi,'dBm',q(S.rssi,-100,-40))+
+    cell('RSRP ‏4G',S.rsrp,'dBm',q(S.rsrp,-120,-60))+cell('RSRQ ‏4G',S.rsrq,'dB',q(S.rsrq,-20,-3))+
+    cell('SINR ‏4G',S.sinr,'dB',q(S.sinr,-10,30),qc(S.sinr))+cell('RSRP ‏5G',S.nrRsrp,'dBm',q(S.nrRsrp,-120,-60))+
+    cell('SINR ‏5G',S.nrSinr,'dB',q(S.nrSinr,-10,30),qc(S.nrSinr))+
+    cell('السرعة الآن ↓',S.dl!=null?S.dl.toFixed(1):null,'Mbps')+cell('السرعة الآن ↑',S.ul!=null?S.ul.toFixed(1):null,'Mbps')+
+    cell('Cell ID',S.cellId)+cell('البرج eNB · القطاع',(S.enbId??'–')+' · '+(S.sector??'–'))+
+    cell('PCI',S.pci)+cell('EARFCN',S.earfcn)+cell('PLMN',esc(S.plmn||''))+cell('TAC',esc(S.tac||''))+
+    cell('IP الشبكة WAN',esc(S.wanIp||''))+cell('مدة الاتصال',S.uptime?Math.floor(S.uptime/3600)+' ساعة':'');
+  };
+  el.innerHTML=`
+   <div class="card"><h2>${ic('pulse',20)} مؤشرات الراوتر الحية <span class="r">تتحدث كل 3 ثوانٍ</span></h2>
+    <div class="ind" id="dashInd"></div>
+    <p class="muted" style="margin:10px 0 0">SINR هو الأهم للسرعة: فوق 10 ممتاز، وRSRP فوق ‎-90 قوي. حرّك الراوتر أو الهوائي وراقب الرقمين مباشرة حتى تصل لأفضل موضع.</p></div>
+   <div class="card"><h2>${ic('internet',20)} الهوائي</h2><div id="antBox"><p class="muted">جارٍ القراءة…</p></div></div>
+   <div class="card"><h2>${ic('db',20)} بيانات الراوتر الخام (تشخيص)</h2>
+    <div class="btns">${[['signal','الإشارة'],['netmode','وضع الشبكة'],['cellinfo','الخلية'],['sec-cell','الخلية الثانوية CA'],['ca','دمج CA'],['traffic','الحركة'],['plmn','المشغّل']].map(([k,l])=>`<button class="btn sm soft" data-raw="${k}">${l}</button>`).join('')}</div>
+    <div id="rawBox" style="margin-top:10px"></div></div>`;
+  paint();
+  const iv=setInterval(()=>{if(!$('#dashInd')){clearInterval(iv);return}paint()},3000);
+  try{
+   const A=await api('/api/router/antenna');
+   $('#antBox').innerHTML=A.supported?`<div class="row"><span class="k">الوضع الحالي</span><b class="num">${esc(A.type||A.status||'–')}</b></div>
+    <div class="seg" id="antSeg">${[['auto','تلقائي'],['internal','داخلي'],['external','خارجي']].map(([k,l])=>`<button data-a="${k}">${l}</button>`).join('')}</div>
+    <p class="muted" style="margin:8px 0 0">إن ركّبت هوائياً خارجياً اختر «خارجي» ثم راقب SINR وRSRP بالأعلى.</p>`
+    :'<p class="muted">هذا الراوتر لا يعرض إعدادات الهوائي برمجياً.</p>';
+   const seg=$('#antSeg');if(seg)seg.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+     try{await api('/api/router/antenna',{body:{mode:b.dataset.a}});toast('تم تغيير وضع الهوائي ✓');ISUB.dash(el)}catch(x){toast(x.message,4500)}};
+  }catch(e){const b=$('#antBox');if(b)b.innerHTML='<p class="muted">تعذّرت قراءة الهوائي.</p>'}
+  el.querySelectorAll('[data-raw]').forEach(b=>b.onclick=async()=>{
+   $('#rawBox').innerHTML='<p class="muted">يقرأ من الراوتر…</p>';
+   try{const r=await api('/api/router/raw/'+b.dataset.raw);
+     $('#rawBox').innerHTML=r.error?`<div class="alertc a">${esc(r.error)}</div>`:`<pre class="raw">${esc(JSON.stringify(r.data,null,2))}</pre>`;
+   }catch(e){toast(e.message)}});
+ },
+ async sms(el){
+  el.innerHTML=`<div class="card"><h2>${ic('list',20)} رسائل الشريحة <span class="r" id="smsCnt"></span></h2>
+    <div id="smsBox"><p class="muted">جارٍ القراءة…</p></div>
+    <button class="btn soft wide" id="smsRe" style="margin-top:10px">تحديث الرسائل</button></div>
+   <div class="card"><h2>${ic('bolt',20)} رمز USSD</h2>
+    <p class="muted" style="margin:0 0 10px">لاستعلام الرصيد أو الباقة من المشغّل، مثل <span class="num">*144#</span> — يختلف الرمز حسب المشغّل.</p>
+    <div class="btns"><input id="ussdIn" class="num" dir="ltr" placeholder="*144#" style="flex:2"><button class="btn acc" id="ussdGo" style="flex:1">تنفيذ</button></div>
+    <div id="ussdOut" style="margin-top:10px"></div></div>`;
+  const load=async()=>{
+   try{const r=await api('/api/router/sms');
+     $('#smsCnt').textContent=r.total?r.total+' رسالة'+(r.unread?' · '+r.unread+' غير مقروءة':''):'';
+     $('#smsBox').innerHTML=(r.error?`<div class="alertc a">${esc(r.error)}</div>`:'')+
+      ((r.messages||[]).map(m=>`<div class="smsrow"><div class="row" style="padding:0"><b>${esc(m.phone)}</b>${m.unread?'<span class="badge r">جديدة</span>':''}<span class="muted num" style="margin-inline-start:auto;font-size:13px">${esc(m.date)}</span></div><div style="margin-top:4px">${esc(m.content)}</div></div>`).join('')
+       ||'<p class="muted">لا توجد رسائل في الشريحة.</p>');
+   }catch(e){$('#smsBox').innerHTML=`<div class="alertc r">${esc(e.message)}</div>`}
+  };
+  $('#smsRe').onclick=load;load();
+  $('#ussdGo').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;btn.textContent='ينفّذ…';
+   try{const r=await api('/api/router/ussd',{body:{code:$('#ussdIn').value.trim()}});
+     $('#ussdOut').innerHTML=`<div class="alertc g">${esc(r.content)}</div>`;
+   }catch(x){$('#ussdOut').innerHTML=`<div class="alertc r">${esc(x.message)}</div>`}
+   btn.disabled=false;btn.textContent='تنفيذ'};
+ },
  async usage(el){
   const fmt=b=>b>=1e9?(b/1e9).toFixed(1)+' جيجا':(b/1e6).toFixed(0)+' ميجا';
   const U=await api('/api/usage?days=7');
@@ -797,25 +953,160 @@ const ISUB={
    }catch(x){toast(x.message)}b.disabled=false};
  },
  async vpn(el){
-  const V=await api('/api/vpn');const st=V.state||{};const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
-  const on=!!st.target;const tgt={pc:'هذا الكمبيوتر',router:'الراوتر (كل الشبكة)'}[st.target]||'';
-  el.innerHTML=`<div class="card"><h2>${ic('lock',18)} VPN مجاني <span class="r"><button class="btn sm ghost" id="vR">تحديث القائمة</button></span></h2>
-    ${on?`<div class="alertc g" style="display:flex;gap:10px;align-items:center"><span style="font-size:24px">${flag((V.countries.concat((V.favorites||[]).filter(f=>!f.unavailable)).find(c=>c.servers.some(s=>s.ip===st.ip))||{}).cc)}</span><div style="flex:1"><b>متصل: ${esc(st.country)}</b><div class="muted">${esc(tgt)} · <span class="num">${esc(st.ip)}</span></div></div><button class="btn sm red" id="vOff">فصل</button></div>`
-       :`<p class="muted" style="margin:0">اختر دولة واضغطها للاتصال. الخوادم من مشروع <b>VPN Gate</b> المجاني (جامعة تسوكوبا). الأسرع في الأعلى.</p>`}
-    ${V.err?`<div class="alertc r" style="margin-top:8px">${esc(V.err)}</div>`:''}</div>
+  const V=await api('/api/vpn');const flag=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'🌐';
+  el.innerHTML=`
+   <div class="card vpnh">
+     <div class="vpnring" id="vRing"><button class="vpnpower" id="vPower" aria-label="تشغيل أو إيقاف VPN">⏻</button></div>
+     <div class="vpnstate" id="vState">جارٍ فحص الحالة…</div>
+     <div class="muted" id="vSub" style="text-align:center"></div>
+     <div class="row" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+       <div style="flex:1"><b>مفتاح إيقاف الطوارئ</b><div class="muted">إذا سقط النفق يُحجب الإنترنت بدل تسريبه (يحتاج تشغيل البرنامج كمدير)</div></div>
+       <input type="checkbox" class="sw" id="vKill" aria-label="مفتاح إيقاف الطوارئ"></div>
+     ${V.windows&&V.pc&&V.pc.exe===false?`<div class="alertc a" style="margin-top:10px"><div><b>🛡️ ملفات OpenVPN المحمولة ناقصة</b><span>أعد تنزيل حزمة البرنامج وفك ضغطها كاملة — OpenVPN مدمج فيها ولا يحتاج تثبيتاً.</span></div></div>`:''}
+     ${V.pc&&V.windows&&V.pc.admin===false?'<div class="alertc a" style="margin-top:10px">البرنامج لا يعمل كمدير — VPN على هذا الكمبيوتر يحتاج ذلك لإضافة المسارات. أغلقه وشغّل <b>Start-NetCenter-Admin.bat</b>، أو استخدم ملف الجوال أدناه.</div>':''}
+     ${V.err?`<div class="alertc a" style="margin-top:8px">${esc(V.err)}</div>`:''}${V.source?`<p class="muted" style="margin:8px 0 0;text-align:center">مصدر قائمة الخوادم: ${esc(V.source)}</p>`:''}
+   </div>
    <div class="card" style="padding:6px"><h2 style="margin:8px 8px 4px">${ic('check',18)} الدول المفضلة</h2><div class="tbl" id="vF"></div>
-    <p class="muted" style="margin:4px 8px 8px">غير المتاح يُفحص تلقائياً كل 15 دقيقة ويظهر تنبيه عند توفره.</p></div>
-   <div class="card" style="padding:6px"><div class="search" style="margin:6px"><input id="vQ" placeholder="ابحث عن دولة" aria-label="ابحث عن دولة"></div><div class="tbl" id="vL"></div></div>
-   <div class="alertc a" style="font-size:13px">الخوادم يشغّلها متطوعون: سرعتها متغيرة، وتحتفظ بسجلات. لا تستخدمها لكلمات المرور أو الحسابات البنكية. وتأكد أن استخدامها مسموح في سياسة المدرسة.</div>`;
+    <p class="muted" style="margin:4px 8px 8px">اضغط دولة للاتصال بأفضل خوادمها تلقائياً، أو زر التشغيل الكبير للاتصال السريع بأسرع خادم عموماً. غير المتاح يُفحص كل 15 دقيقة.</p></div>
+   <div class="card" style="padding:6px"><div class="row" style="padding:4px 8px"><b>كل الدول</b><button class="btn sm ghost" id="vR">تحديث القائمة</button></div>
+    <div class="search" style="margin:6px"><input id="vQ" placeholder="ابحث عن دولة" aria-label="ابحث عن دولة"></div><div class="tbl" id="vL"></div></div>
+   <div class="alertc a" style="font-size:13px">الخوادم مجانية من مشروع VPN Gate (جامعة تسوكوبا) ويشغّلها متطوعون: سرعتها متغيرة وتحتفظ بسجلات. لا تستخدمها لكلمات المرور أو الحسابات البنكية، وتأكد أن استخدامها مسموح في سياسة جهتك.</div>`;
+  let timer=null;
+  const paint=(job,pc,state)=>{
+    const ring=$('#vRing'),st=$('#vState'),sub=$('#vSub');if(!ring)return;
+    const on=!!(pc&&pc.connected)||job.phase==='connected';
+    const busy=!!job.running||(pc&&pc.connecting);
+    ring.className='vpnring '+(on?'on':busy?'busy':job.phase==='failed'?'fail':'');
+    st.textContent=busy?(job.msg||'يتصل…'):on?('متصل — '+(state.country||job.country||'')):
+      job.phase==='failed'?'تعذّر الاتصال':'غير متصل — اضغط زر التشغيل';
+    sub.innerHTML=on?`${flag(state.cc||job.cc)} <span class="num">${esc(state.ip||job.ip||'')}</span>${state.public_ip||job.public_ip?' · IP العام <span class="num">'+esc(state.public_ip||job.public_ip)+'</span>':''}${state.killswitch?' · مفتاح الطوارئ مفعّل':''}`
+      :busy?`محاولة ${job.attempt||1} من ${job.of||'–'} — يجرّب أفضل الخوادم تباعاً حتى ينجح واحد`
+      :job.phase==='failed'?esc(job.error||''):'اتصال سريع بأسرع خادم متاح، مع تجربة بدائل تلقائياً عند فشل أي خادم';
+    $('#vPower').disabled=busy;
+  };
+  paint(V.job||{},V.pc||{},V.state||{});
+  const poll=async()=>{
+    for(let i=0;i<90;i++){
+      await sleep(1500);
+      if(!$('#vRing'))return;
+      try{const r=await api('/api/vpn/status');paint(r.job||{},r.pc||{},r.state||{});
+        if(!r.job.running){if(r.job.phase==='connected')toast('تم الاتصال بالـ VPN ✓',4000);
+          if(r.job.phase==='failed')toast(r.job.error||'تعذّر الاتصال',6000);return}
+      }catch(e){return}
+    }
+  };
+  if(V.job&&V.job.running)poll();
+  const connect=async(cc,ip)=>{
+    try{await api('/api/vpn',{body:{action:'connect',target:'pc',cc:cc||'',ip:ip||'',killswitch:$('#vKill').checked}});
+      paint({running:true,phase:'searching',msg:'يبحث عن أفضل خادم…',attempt:1,of:5},{},{});poll();
+    }catch(e){toast(e.message,5000)}
+  };
+  $('#vPower').onclick=async()=>{
+    const r=await api('/api/vpn/status').catch(()=>({}));
+    if((r.pc&&r.pc.connected)||(r.state&&r.state.target==='pc')){
+      $('#vPower').disabled=true;
+      try{await api('/api/vpn',{body:{action:'disconnect',target:'pc'}});toast('تم فصل VPN');
+        paint({phase:'idle'},{connected:false},{});}catch(e){toast(e.message)}
+      $('#vPower').disabled=false;return;
+    }
+    connect('','');
+  };
   const draw=q=>{$('#vL').innerHTML=V.countries.filter(c=>!q||c.name.includes(q)||c.en.toLowerCase().includes(q.toLowerCase())).map(c=>`<button class="trow" data-cc="${esc(c.cc)}"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span>
     <div class="tc1"><b>${esc(c.name)}</b><small>${c.count} خادم · زمن ${c.best.ping||'–'} ms</small></div><div class="tc2"><span class="badge ${c.best.mbps>=100?'g':c.best.mbps>=30?'b':'a'} num">${c.best.mbps} Mbps</span></div>${ic('chev',16)}</button>`).join('')||'<p class="muted" style="padding:10px">لا توجد خوادم الآن — اضغط «تحديث القائمة».</p>';
-   $('#vL').querySelectorAll('[data-cc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.countries.find(c=>c.cc===b.dataset.cc),el))};
+   $('#vL').querySelectorAll('[data-cc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.countries.find(c=>c.cc===b.dataset.cc),el,connect))};
   $('#vF').innerHTML=(V.favorites||[]).map(c=>c.unavailable?`<div class="trow static" style="opacity:.6"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span><div class="tc1"><b>${esc(c.name)}</b><small>لا يوجد خادم مجاني متاح الآن</small></div><span class="badge">غير متاح</span></div>`
     :`<button class="trow" data-fc="${esc(c.cc)}"><span style="font-size:24px;width:32px;text-align:center">${flag(c.cc)}</span><div class="tc1"><b>${esc(c.name)}</b><small>${c.count} خادم · زمن ${c.best.ping||'–'} ms</small></div><div class="tc2"><span class="badge g num">${c.best.mbps} Mbps</span></div>${ic('chev',16)}</button>`).join('');
-  $('#vF').querySelectorAll('[data-fc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.favorites.find(c=>c.cc===b.dataset.fc),el));
+  $('#vF').querySelectorAll('[data-fc]').forEach(b=>b.onclick=()=>vpnSheet(V,V.favorites.find(c=>c.cc===b.dataset.fc),el,connect));
   draw('');$('#vQ').oninput=e=>draw(e.target.value.trim());
   $('#vR').onclick=async e=>{e.currentTarget.disabled=true;await api('/api/vpn?refresh=1');ISUB.vpn(el)};
-  const off=$('#vOff');if(off)off.onclick=async()=>{off.disabled=true;try{await api('/api/vpn',{body:{action:'disconnect',target:st.target}});toast('تم الفصل');ISUB.vpn(el)}catch(x){toast(x.message);off.disabled=false}};
+ },
+ async towers(el){
+  const G=await api('/api/towers');const sv=G.serving||{};let loc=G.loc&&G.loc.lat?G.loc:null;
+  const fmtD=m=>m==null?'–':m<1000?Math.round(m)+' م':(m/1000).toFixed(1)+' كم';
+  el.innerHTML=`
+   <div class="card"><h2>${ic('internet',18)} البرج الخادم الآن <span class="r">${sv.connected?'<span class="badge g">متصل</span>':'<span class="badge r">غير متصل</span>'}</span></h2>
+    <div class="row"><span class="k">المشغّل</span><b>${esc(sv.operator||'–')}</b></div>
+    <div class="row"><span class="k">التردد</span><b class="num">${sv.nr?esc(sv.nr)+' + ':''}${sv.lteBand?'B'+sv.lteBand:'–'}</b></div>
+    <div class="row"><span class="k">قوة الإشارة RSRP</span><b class="num">${sv.nrRsrp??sv.rsrp??'–'} dBm</b></div>
+    <div class="row"><span class="k">نقاء الإشارة SINR</span><b class="num">${sv.nrSinr??sv.sinr??'–'} dB</b></div>
+    <div class="row"><span class="k">رقم الخلية Cell ID</span><b class="num">${sv.cellId??'–'}</b></div>
+    <div class="row"><span class="k">رقم البرج eNB · القطاع</span><b class="num">${sv.enbId??'–'} · ${sv.sector??'–'}</b></div>
+    <div class="row"><span class="k">PCI · PLMN</span><b class="num">${sv.pci??'–'} · ${esc(sv.plmn||'–')}</b></div>
+    <p class="muted" style="margin:8px 0 0">هذه بيانات الخلية التي يتصل بها راوترك فعلياً. موقعها الجغرافي الدقيق لا يبثّه الراوتر، لذا نكتشف الأبراج حولك من الخرائط أدناه.</p>
+    ${sv.cellmapper?`<a class="btn soft wide" style="margin-top:10px" target="_blank" rel="noopener" href="${esc(sv.cellmapper)}">فتح خلايا مشغّلك على CellMapper</a>`:''}</div>
+   <div class="card"><h2>${ic('internet',18)} الأبراج القريبة على الخريطة</h2>
+    <div class="btns" style="margin-bottom:10px">
+      <button class="btn acc" id="twLoc" style="flex:1">📍 موقعي الآن</button>
+      <select id="twR" style="flex:1" aria-label="نطاق البحث">
+        <option value="2000">نطاق 2 كم</option><option value="5000" selected>نطاق 5 كم</option>
+        <option value="10000">نطاق 10 كم</option><option value="20000">نطاق 20 كم</option></select>
+      <button class="btn soft" id="twGo" style="flex:1">اكتشف الأبراج</button></div>
+    <div class="btns" style="margin-bottom:10px">
+      <input id="twLat" class="num" dir="ltr" placeholder="خط العرض 24.7136" value="${loc?loc.lat:''}" style="flex:1">
+      <input id="twLon" class="num" dir="ltr" placeholder="خط الطول 46.6753" value="${loc?loc.lon:''}" style="flex:1"></div>
+    <p class="muted" style="margin:0 0 10px">زر «موقعي» يحتاج اتصالاً آمناً (HTTPS) في بعض المتصفحات — إن رفض، أدخل الإحداثيات يدوياً من خرائط جوجل (اضغط مطولاً على موقعك). يُحفظ الموقع لاستخدامه لاحقاً.</p>
+    <div class="seg" id="twLayer" style="margin-bottom:10px"><button data-l="map" class="on">خريطة</button><button data-l="sat">قمر صناعي</button></div>
+    <div id="twMap" class="twmap"><div class="twempty">حدّد موقعك واضغط «اكتشف الأبراج»</div></div>
+    <div id="twNotes"></div><div class="tbl" id="twList" style="margin-top:8px"></div></div>
+   <div class="card"><h2>${ic('lock',18)} خلايا اتصالات أدق (OpenCelliD)</h2>
+    <p class="muted" style="margin:0 0 10px">${G.has_key?'المفتاح محفوظ — تظهر خلايا الاتصالات الفعلية مع الأبراج.':'قاعدة بيانات الخرائط قد لا ترسم كل الأبراج. بمفتاح مجاني من opencellid.org تظهر خلايا الاتصالات الفعلية (LTE/5G) بإحداثياتها.'}</p>
+    <div class="btns"><input id="twKey" dir="ltr" placeholder="مفتاح OpenCelliD" style="flex:2"><button class="btn soft" id="twKeySave" style="flex:1">حفظ المفتاح</button></div>
+    <a class="btn acc wide" style="margin-top:10px" target="_blank" rel="noopener" href="https://opencellid.org/">🗼 إنشاء حساب ومفتاح مجاني في OpenCelliD ↗</a>
+    <p class="muted" style="margin:8px 0 0">بعد التسجيل انسخ «API Key» من حسابك والصقه بالأعلى ثم اضغط «حفظ المفتاح» — مرة واحدة فقط.</p></div>`;
+  const drawMap=(lat,lon,towers,radius)=>{
+    const box=$('#twMap');if(!box)return;
+    const z=radius<=2000?14:radius<=5000?13:radius<=10000?12:11;
+    const n=Math.pow(2,z),tx=(lon+180)/360*n,ty=(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n;
+    const W=box.clientWidth||640,H=380,cx=Math.floor(tx),cy=Math.floor(ty);
+    let tiles='';
+    for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
+      const left=W/2+(cx+dx-tx)*256,top=H/2+(cy+dy-ty)*256;
+      const LYR=ST.twLayer||'map';const sub=['a','b','c'][(Math.abs(cx+dx+cy+dy))%3];
+      const tileUrl=LYR==='sat'?`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${cy+dy}/${cx+dx}`
+        :`https://${sub}.basemaps.cartocdn.com/${document.documentElement.dataset.theme==='light'?'light_all':'dark_all'}/${z}/${cx+dx}/${cy+dy}.png`;
+      tiles+=`<img alt="" loading="lazy" src="${tileUrl}" style="position:absolute;left:${left}px;top:${top}px;width:256px;height:256px" onerror="this.style.display='none'">`;}
+    const proj=(la,lo)=>{const x=(lo+180)/360*n,y=(1-Math.log(Math.tan(la*Math.PI/180)+1/Math.cos(la*Math.PI/180))/Math.PI)/2*n;
+      return [W/2+(x-tx)*256,H/2+(y-ty)*256]};
+    const pins=towers.map((t,i)=>{const [x,y]=proj(t.lat,t.lon);if(x<-30||y<-30||x>W+30||y>H+30)return'';
+      return `<button class="twpin ${i===0?'near':''}" data-i="${i}" style="left:${x}px;top:${y}px" title="${esc(t.name)} — ${fmtD(t.dist_m)}">📡</button>`}).join('');
+    box.innerHTML=tiles+pins+`<div class="twme" style="left:${W/2}px;top:${H/2}px" title="موقعك"></div>
+      <div class="twnorth">شمال ↑</div><div class="twattr">${(ST.twLayer==='sat')?'© Esri, Maxar':'© OpenStreetMap · © CARTO'}</div>`;
+    box.querySelectorAll('.twpin').forEach(b=>b.onclick=()=>{const t=towers[+b.dataset.i];
+      toast(`${t.name} — ${fmtD(t.dist_m)} باتجاه ${t.compass} (${t.bearing}°)`,4500)});
+  };
+  const discover=async(refresh)=>{
+    const lat=parseFloat($('#twLat').value),lon=parseFloat($('#twLon').value);
+    if(!isFinite(lat)||!isFinite(lon))return toast('أدخل الإحداثيات أو اضغط «موقعي الآن»');
+    const btn=$('#twGo');btn.disabled=true;btn.textContent='يكتشف الأبراج…';
+    try{
+      const r=await api('/api/towers',{body:{lat,lon,radius:+$('#twR').value,refresh:!!refresh}});
+      drawMap(r.lat,r.lon,r.towers,r.radius);
+      $('#twNotes').innerHTML=(r.notes||[]).map(x=>`<div class="alertc a" style="margin-top:8px">${esc(x)}</div>`).join('');
+      const near=r.towers[0];
+      $('#twList').innerHTML=(near?`<div class="alertc g" style="margin:8px 0"><b>أقرب برج: ${esc(near.name)}</b> — على بعد ${fmtD(near.dist_m)} باتجاه ${esc(near.compass)} (${near.bearing}°). ضع الراوتر قرب نافذة بتلك الجهة ووجّه الهوائي الخارجي نحوها إن وجد.</div>`:'')
+        +r.towers.map((t,i)=>`<div class="trow static"><span style="font-size:20px;width:32px;text-align:center">📡</span>
+          <div class="tc1"><b>${esc(t.name)}${i===0?' <span class="badge g">الأقرب</span>':''}</b>
+          <small>${esc(t.operator||'')} · ${esc(t.source)} · اتجاه ${esc(t.compass)} (${t.bearing}°)</small></div>
+          <div class="tc2"><span class="badge b num">${fmtD(t.dist_m)}</span></div>
+          <a class="btn sm ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${t.lat},${t.lon}">خرائط</a></div>`).join('')
+        ||'<p class="muted" style="padding:10px">لا أبراج ضمن النطاق في المصادر المتاحة — وسّع النطاق أو أضف مفتاح OpenCelliD.</p>';
+    }catch(e){toast(e.message,4500)}
+    btn.disabled=false;btn.textContent='اكتشف الأبراج';
+  };
+  $('#twGo').onclick=()=>discover(false);
+  $('#twLoc').onclick=()=>{
+    if(!navigator.geolocation)return toast('المتصفح لا يدعم تحديد الموقع — أدخل الإحداثيات يدوياً',4500);
+    toast('يحدد موقعك…');
+    navigator.geolocation.getCurrentPosition(p=>{
+      $('#twLat').value=p.coords.latitude.toFixed(6);$('#twLon').value=p.coords.longitude.toFixed(6);discover(false);
+    },()=>toast('تعذّر تحديد الموقع (غالباً لأن الاتصال HTTP) — أدخل الإحداثيات يدوياً من خرائط جوجل',5500),
+    {enableHighAccuracy:true,timeout:10000});
+  };
+  $('#twKeySave').onclick=async()=>{try{await api('/api/towers',{body:{action:'key',key:$('#twKey').value.trim()}});
+    toast('حُفظ المفتاح — أعد الاكتشاف');discover(true)}catch(e){toast(e.message)}};
+  $('#twLayer').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.twLayer=b.dataset.l;
+    document.querySelectorAll('#twLayer button').forEach(x=>x.classList.toggle('on',x===b));if(loc||$('#twLat').value)discover(false)};
+  if(loc)discover(false);
  },
  async schedule(el){
   const R=await api('/api/schedule');
@@ -1098,7 +1389,7 @@ const SUB={
   $('#fSave').onclick=async()=>{try{await api('/api/settings',{body:{share_dir:$('#fDir').value.trim(),share_pin:$('#fPin').value.trim(),share_upload:$('#fUp').checked}});toast('تم الحفظ')}catch(e){toast(e.message)}};
  }
 };
-function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
+function vpnSheet(V,c,el,connectFn){if(!c)return;let sv=c.best;
   const flag=cc=>String.fromCodePoint(...[...cc.toUpperCase()].map(x=>127397+x.charCodeAt(0)));
   openSheet(`<div class="row" style="padding:0 0 6px"><span style="font-size:30px">${flag(c.cc)}</span><div style="flex:1"><h2 style="font-size:17px;margin:0">${esc(c.name)}</h2><div class="muted">${c.count} خادم متاح</div></div></div>
    <label class="f" for="vS">الخادم</label><select id="vS" dir="ltr">${c.servers.map((s,i)=>`<option value="${i}">${s.mbps} Mbps · ${s.ping||'–'} ms · ${s.sessions} users · ${esc(s.host)}</option>`).join('')}</select>
@@ -1120,9 +1411,10 @@ function vpnSheet(V,c,el){if(!c)return;let sv=c.best;
        catch(x){m.innerHTML='الاتصال المباشر تعذّر ('+esc(String(x.message||x))+') — نُزّل ملف الاتصال بدلاً منه: ثبّت <b>OpenVPN Connect</b> المجاني وافتح الملف به.';
         location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;return}}
       location.href=`/api/vpn/ovpn?ip=${encodeURIComponent(sv.ip)}&cc=${c.cc}`;m.innerHTML='نُزّل الملف. ثبّت تطبيق <b>OpenVPN Connect</b> المجاني (App Store / Google Play) ← افتح الملف به ← اتصال. إن طلب اسم مستخدم وكلمة مرور فكلاهما <b class="num">vpn</b>.';return}
+     if(t==='pc'&&connectFn){closeSheet();connectFn(c.cc,sv.ip);return}
      if(t==='router'&&!(await confirmSheet('تشغيل VPN على الراوتر؟','كل أجهزة الشبكة ستمر عبر خادم '+c.name+'، وقد تنخفض السرعة كثيراً. يمكنك الفصل في أي وقت.','تشغيل')))return;
      s.querySelectorAll('[data-t]').forEach(x=>x.disabled=true);m.textContent=t==='pc'?'يتصل… (أول مرة حتى دقيقتين لتثبيت OpenVPN)':'يتصل… (حتى 30 ثانية)';
-     try{await api('/api/vpn',{body:{action:'connect',target:t,ip:sv.ip,host:sv.host,country:c.name}});closeSheet();toast('تم الاتصال بـ '+c.name,4000);ISUB.vpn(el)}
+     try{await api('/api/vpn',{body:{action:'connect',target:t,cc:c.cc,ip:sv.ip,host:sv.host,country:c.name}});closeSheet();toast('تم الاتصال بـ '+c.name,4000);ISUB.vpn(el)}
      catch(x){m.textContent=x.message+' — جرّب خادماً آخر من القائمة.';s.querySelectorAll('[data-t]').forEach(y=>y.disabled=(y.dataset.t==='router'&&!V.routerCan)||(y.dataset.t==='pc'&&!V.windows))}});
   });
 }
@@ -1217,7 +1509,7 @@ function agentSheet(a){if(!a)return;const C=a.checks||{};const L={router:'الر
 }
 
 /* ---------------- INTERNET */
-const ISUBS=[['signal','الإشارة والترددات'],['vpn','VPN مجاني'],['schedule','جدول الاستخدام'],['usage','الاستهلاك والتقارير'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
+const ISUBS=[['dash','لوحة المؤشرات'],['signal','الإشارة والترددات'],['towers','الأبراج والخريطة'],['sms','الرسائل وUSSD'],['tools','🧰 الأدوات المصاحبة'],['schedule','جدول الاستخدام'],['usage','الاستهلاك والتقارير'],['web','أدوات الويب'],['remote','النسخة السحابية'],['block','حجب المواقع']];
 V.internet={
  html:()=>`<div class="seg" id="isubs" style="margin-bottom:14px">${ISUBS.map(([k,l])=>`<button data-s="${k}" class="${(ST.isub||'signal')===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="iother"></div><div id="isig">
@@ -1229,6 +1521,7 @@ V.internet={
     <div class="lg"><span><i style="background:var(--ink)"></i>السرعة</span><span><i style="background:var(--acc)"></i>نقاء 5G</span><span><i style="background:var(--amb)"></i>نقاء 4G</span></div></div>
   <div class="card"><h2>${ic('internet',20)} الترددات <span class="r" id="iMode"></span></h2>
     <p class="muted" style="margin:0 0 10px">اختر ترددات ثم «قفل»، أو «فحص» لتجربتها واختيار الأفضل تلقائياً. الإطار الأزرق = التردد الحالي.</p>
+    <div class="alertc g" style="font-size:13.5px"><b>📶 دمج الترددات مدمج</b><span>لا يحتاج أي تطبيق إضافي. كل الأدوات المصاحبة الاختيارية في تبويب «🧰 الأدوات المصاحبة».</span></div>
     <div class="bandgrid" id="bg"></div>
     <div class="btns" style="margin-top:12px">
       <button class="btn acc" id="bLock" style="flex:1">قفل على المحدد</button>
@@ -1324,6 +1617,41 @@ function installCard(url){
   else h=`<p class="muted" style="margin:0">افتح الرابط في أي متصفح، وأضفه للمفضلة أو الشاشة الرئيسية.</p>`;
   $('#instBody').innerHTML=h;const nb=$('#instNative');if(nb){if(deferredInstall)nb.classList.remove('hide');nb.onclick=async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;nb.classList.add('hide')}}
 }
+
+
+/* ---------------- SHIELD (VPN مدمج بأسلوب Avira) ---------------- */
+V.shield={
+ html:()=>`<div id="shieldTop"></div><div id="shieldVpn"><p class="muted">جارٍ تجهيز محرك الحماية…</p></div>
+  <div class="card"><h2>${ic('shield',20)} تشخيص محرك VPN</h2><div id="vpnDiag"><p class="muted">يقرأ حالة المحوّل والسجل…</p></div>
+   <div class="btns" style="margin-top:10px"><button class="btn acc" id="mkAdapter" style="flex:1">إنشاء محوّل Wintun الآن</button>
+   <button class="btn soft" id="reDiag" style="flex:1">إعادة التشخيص</button></div></div>
+  <div class="card"><h2>${ic('pulse',20)} مركز صلاحيات الشبكة <span class="r" id="authScore"></span></h2><div id="authBox"><p class="muted">يفحص صلاحيات البرنامج على شبكتك…</p></div></div>`,
+ mount(){
+  const diag=async()=>{
+   try{const D=await api('/api/vpn/diagnostics');
+    $('#vpnDiag').innerHTML=`
+     <div class="row"><span class="k">صلاحيات المدير</span>${D.admin?'<span class="badge g">مدير ✓</span>':'<span class="badge r">ليس مديراً — شغّل Start-NetCenter-Admin.bat</span>'}</div>
+     <div class="row"><span class="k">محرك OpenVPN المحمول</span><b class="num" style="font-size:12.5px;direction:ltr">${esc(D.exe||'غير موجود')}</b></div>
+     <div class="row"><span class="k">أداة إنشاء المحوّل tapctl</span>${D.tapctl?'<span class="badge g">موجودة ✓</span>':'<span class="badge r">ناقصة</span>'}</div>
+     <div class="row"><span class="k">المحوّلات الحالية</span><b class="num" style="font-size:12.5px;direction:ltr;white-space:pre-wrap">${esc(D.adapters||'لا شيء بعد')}</b></div>
+     ${D.log_tail?`<pre class="raw">${esc(D.log_tail)}</pre>`:''}`;
+   }catch(e){$('#vpnDiag').innerHTML=`<div class="alertc r">${esc(e.message)}</div>`}
+   try{const A=await api('/api/authority');
+    $('#authScore').innerHTML=`<span class="badge ${A.score>=80?'g':A.score>=50?'a':'r'}">القوة ${A.score}%</span>`;
+    $('#authBox').innerHTML=A.checks.map(c=>`<div class="row"><span style="color:${c.ok?'var(--acc)':'var(--amb)'}">${c.ok?'✓':'!'}</span>
+      <div style="flex:1"><b>${esc(c.name)}</b><div class="muted" style="font-size:13px">${esc(c.why)}${c.ok?'':' — الحل: '+esc(c.fix)}</div></div></div>`).join('');
+   }catch(e){}
+  };
+  $('#reDiag').onclick=diag;
+  $('#mkAdapter').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ينشئ المحوّل…';
+   try{const r=await api('/api/vpn/adapter',{body:{}});toast('المحوّل جاهز ✓ اضغط زر VPN الآن',4500)}
+   catch(x){toast(x.message,6000)}
+   b.disabled=false;b.textContent='إنشاء محوّل Wintun الآن';diag()};
+  diag();
+  ISUB.vpn($('#shieldVpn')).catch(e=>{if(e.message!=='auth')$('#shieldVpn').innerHTML=`<div class="alertc r">${esc(e.message)}</div>`});
+ },
+ update(){}
+};
 
 /* ---------------- MORE */
 V.more={

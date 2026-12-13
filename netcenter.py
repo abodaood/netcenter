@@ -47,7 +47,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 CFG_FILE = DATA / "config.json"
 DEV_FILE = DATA / "devices.json"
 SCHED_FILE = DATA / "schedules.json"
-VERSION = "7.4.4"
+VERSION = "9.0.1"
 IS_WIN = platform.system() == "Windows"
 RUN = {"port": None}
 
@@ -209,6 +209,7 @@ class State:
     lanscan_t = 0
     last_init = 0
     next_router_try = 0.0
+    vpngate: dict = {"t": 0, "servers": [], "err": "", "ovpn": {}, "source": ""}
     router_fails = 0
     auth_dead = False
     events: list = load_json(DATA / "events.json", [])
@@ -274,6 +275,9 @@ def friendly_err(e: Exception) -> str:
         return "توقفت محاولات الدخول للراوتر مؤقتاً بعد تكرار الفشل — تأكد من كلمة مرور الراوتر وانتظر عشر دقائق"
     if "100002" in s or "NotSupported" in s:
         return "الراوتر رفض الطلب — غالباً أوقف الدخول مؤقتاً بعد محاولات كلمة مرور خاطئة، انتظر حتى ينتهي القفل (نحو 30 دقيقة) ثم أدخل كلمة المرور الصحيحة"
+    if "100006" in s or "100005" in s:
+        return ("الراوتر رفض مجموعة الترددات (100006) — جرّب تردداً واحداً أولاً، "
+                "وتأكد أن وضع الشبكة في الراوتر «تلقائي» أو يشمل 4G، ثم أعد المحاولة")
     if "unsupported" in s:
         return "هذه الخاصية غير مدعومة في هذا الراوتر (متاحة لراوترات هواوي)"
     if "Username" in s or "Password" in s or "108006" in s or "108007" in s:
@@ -317,8 +321,10 @@ def enforce_lock(st):
     locked = CFG.get("locked")
     if not (CFG.get("enforce") and locked and getattr(S.router, "caps", {}).get("bands") and st.get("connected") is not None):
         return
-    want = R.mask_from_bands(locked).upper()
-    if (st.get("lteMask") or "").upper() != want and time.time() - S.last_enforce > 60:
+    want = R.mask_from_bands(locked)
+    # مقارنة عددية لا نصية: الراوتر قد يعيد القناع بأصفار بادئة فيظن البرنامج
+    # أن القفل تغيّر ويعيد إرساله كل دقيقة قاطعاً الاتصال (سبب خطأ ربط الترددات)
+    if not R.masks_equal(st.get("lteMask"), want) and time.time() - S.last_enforce > 60:
         S.last_enforce = time.time()
         S.router.set_lte_mask(want)
         log("إعادة تثبيت الترددات " + " + ".join(f"B{b}" for b in locked) + " (تغيّرت — غالباً بعد إعادة تشغيل الراوتر)")
@@ -772,7 +778,7 @@ def append_csv(st: dict):
 
 def is_locked(st=None) -> bool:
     st = st or S.last
-    return bool(CFG.get("locked")) and (st.get("lteMask") or "").upper() != orig_mask().upper()
+    return bool(CFG.get("locked")) and not R.masks_equal(st.get("lteMask"), orig_mask())
 
 
 def watchdog(st):
@@ -902,18 +908,6 @@ def run_scan(bands: list[int], fast: float = 1.0, auto_lock: bool = False, top_n
 
 # ============================================================ web app
 app = Flask(__name__, static_folder=None)
-
-
-@app.errorhandler(Exception)
-def api_unhandled(e):
-    """أي استثناء غير ملتقط: سجّله وأرجع رسالة عربية مقروءة بدل صفحة 500 صامتة."""
-    from werkzeug.exceptions import HTTPException
-    if isinstance(e, HTTPException):
-        return e
-    import traceback
-    log("خطأ داخلي غير ملتقط: " + "".join(traceback.format_exception_only(type(e), e)).strip()[:250])
-    return jsonify(error="server",
-                   message="خطأ داخلي في البرنامج (%s: %s) — أرسل لنا آخر سطور السجل" % (type(e).__name__, str(e)[:120])), 500
 app.secret_key = CFG["secret"]
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=4 * 1024 ** 3, PERMANENT_SESSION_LIFETIME=30 * 86400)
 FAILS: dict[str, list] = {}
@@ -1377,25 +1371,24 @@ def api_history():
 
 
 def verify_lock(bands):
-    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة).
-
-    إيقاع هادئ عمداً: الراوتر يقطع الاتصال أثناء التبديل، والإلحاح بالقراءة يستفز حماية قفل الدخول.
-    """
+    """بعد القفل: ينتظر عودة الاتصال ويقرأ الحالة الفعلية من الراوتر (القفل والدمج قرارهما النهائي للراوتر والشبكة)."""
     t0 = time.time()
-    while time.time() - t0 < 30:
-        time.sleep(4)
-        if getattr(S, "auth_dead", False):
-            return "تعذّر التحقق: توقفت محاولات الدخول للراوتر — أعد الربط ثم جرّب."
+    while time.time() - t0 < 25:
+        time.sleep(2)
         try:
             st = S.router.status()
         except Exception:
             continue
         if st.get("connected"):
             cur = st.get("lteBand")
+            mask_ok = R.masks_equal(st.get("lteMask"), R.mask_from_bands(bands or []))
             fiveg = (" + 5G " + st["nr"]) if st.get("has5g") and st.get("nr") else (" + 5G" if st.get("has5g") else "")
             bw = f" بعرض {st['lteBw']:g}MHz" if st.get("lteBw") else ""
+            ca = " + دمج ترددات (CA)" if len(bands or []) > 1 else ""
+            if cur in (bands or []) and mask_ok:
+                return f"متصل الآن على B{cur}{fiveg}{bw}{ca} — القفل مثبّت ضمن مجموعتك."
             if cur in (bands or []):
-                return f"متصل الآن على B{cur}{fiveg}{bw} — القفل مثبّت ضمن مجموعتك."
+                return f"متصل الآن على B{cur}{fiveg}{bw} — لكن قناع الراوتر الحالي {st.get('lteMask')} لا يطابق مجموعتك بعد."
             return f"متصل الآن على B{cur}{fiveg}{bw} — الراوتر اختار تردداً خارج مجموعتك المقفلة."
     return "تعذّرت قراءة الحالة من الراوتر بعد القفل."
 
@@ -1408,17 +1401,16 @@ def api_bands():
     if j.get("auto"):
         restore_auto("يدوي")
         return jsonify(ok=True)
-    bands = sorted({int(b) for b in j.get("bands", []) if int(b) in S.allowed})
+    try:
+        wanted = {int(b) for b in (j.get("bands") or [])}
+    except (TypeError, ValueError):
+        return jsonify(error="bands", message="قائمة الترددات غير صالحة"), 400
+    bands = sorted(wanted & set(S.allowed or []))
     if not bands:
-        return jsonify(error="bands", message="اختر تردداً واحداً على الأقل"), 400
+        return jsonify(error="bands", message="اختر تردداً واحداً على الأقل من الترددات المدعومة في راوترك"), 400
     if not CFG.get("orig_mask"):
         CFG["orig_mask"] = S.router.status().get("lteMask") or S.default_mask
-    try:
-        S.router.set_lte_mask(R.mask_from_bands(bands))
-    except Exception as e:
-        log("الراوتر رفض قفل الترددات " + "+".join(f"B{b}" for b in bands) + " — " + str(e)[:150])
-        return jsonify(error="reject",
-                       message="الراوتر رفض هذه المجموعة: " + friendly_err(e) + " — جرّب ترددين فقط أو مجموعة أخرى"), 400
+    S.router.set_lte_mask(R.mask_from_bands(bands))
     CFG["locked"] = bands
     save_active_profile()
     log("قفل الترددات على " + " + ".join(f"B{b}" for b in bands))
@@ -1441,7 +1433,10 @@ def api_scan():
         return jsonify(error="busy", message="قياس السرعة يعمل الآن — أعد الفحص بعد انتهائه"), 409
     auto_lock = bool(j.get("auto_lock"))
     top_n = int(j.get("top_n") or 3)
-    bands = [int(b) for b in j.get("bands", []) if int(b) in S.allowed]
+    try:
+        bands = [int(b) for b in (j.get("bands") or []) if int(b) in (S.allowed or [])]
+    except (TypeError, ValueError):
+        return jsonify(error="bands", message="قائمة الترددات غير صالحة"), 400
     if j.get("all"):
         bands = list(S.allowed)
     if auto_lock and not bands:
@@ -1530,6 +1525,10 @@ def api_devices():
         d["first"] = meta.get("first")
         d["last"] = meta.get("last")
         d["new"] = now - meta.get("first", now) < 24 * 3600
+        if not d.get("limit"):
+            lim = (CFG.get("device_limits") or {}).get(d["mac"])
+            if lim:
+                d["limit"] = lim
     if changed:
         save_json(DEV_FILE, DEVMETA)
     devs.sort(key=lambda d: (not d.get("active"), [int(x) if x.isdigit() else 0 for x in (d.get("ip") or "999").split(".")]))
@@ -1604,6 +1603,64 @@ def api_radio():
     return jsonify(ok=True)
 
 
+@app.get("/api/router/antenna")
+@admin_required
+@need_router
+def api_antenna():
+    try:
+        return jsonify(S.router.antenna())
+    except Exception as e:
+        return jsonify(supported=False, error="هذا الراوتر لا يعرض إعدادات الهوائي."), 200
+
+
+@app.post("/api/router/antenna")
+@admin_required
+@need_router
+def api_antenna_set():
+    mode = str((request.get_json(silent=True) or {}).get("mode") or "auto")
+    try:
+        S.router.set_antenna(mode)
+    except Exception:
+        return jsonify(error="تعذّر تغيير وضع الهوائي — قد لا يدعمه هذا الموديل."), 400
+    log("تغيير وضع الهوائي: " + mode)
+    return jsonify(ok=True, mode=mode)
+
+
+@app.get("/api/router/sms")
+@admin_required
+@need_router
+def api_sms():
+    try:
+        return jsonify(S.router.sms_list())
+    except Exception:
+        return jsonify(messages=[], unread=0, total=0,
+                       error="تعذّر قراءة رسائل الشريحة — قد لا يدعمها هذا الموديل.")
+
+
+@app.post("/api/router/ussd")
+@admin_required
+@need_router
+def api_ussd():
+    code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
+    if not re.fullmatch(r"[\*#0-9]{2,20}", code):
+        return jsonify(error="أدخل رمز USSD صحيحاً مثل *144#"), 400
+    try:
+        out = S.router.ussd(code)
+    except Exception:
+        return jsonify(error="تعذّر تنفيذ رمز USSD — قد لا يدعمه الراوتر أو المشغّل."), 400
+    return jsonify(content=out.get("content") or "أُرسل الرمز، لكن لم يصل رد من المشغّل خلال المهلة.")
+
+
+@app.get("/api/router/raw/<what>")
+@admin_required
+@need_router
+def api_raw(what):
+    try:
+        return jsonify(section=what, data=S.router.raw(what))
+    except Exception as e:
+        return jsonify(section=what, error="هذا القسم غير متاح في فيرموير راوترك."), 200
+
+
 @app.post("/api/router/reboot")
 @admin_required
 @need_router
@@ -1612,6 +1669,126 @@ def api_reboot():
     log("إعادة تشغيل الراوتر")
     S.router = None
     return jsonify(ok=True)
+
+
+
+# ============================================================ الأدوات المصاحبة
+# كل خدمة تحتاج تطبيقاً خارجياً لها أيقونة تثبيت/فتح واضحة قبل بدء الخدمة،
+# بدل اكتشاف النقص عند أول فشل.
+TOOL_DEFS = [
+    {"id": "openvpn", "icon": "🛡️", "name": "OpenVPN محمول", "service": "خدمة VPN على هذا الكمبيوتر",
+     "need": "مدمج مع البرنامج — بلا تثبيت", "kind": "builtin",
+     "url": "https://openvpn.net/community-downloads/",
+     "desc": "محرك VPN الرسمي (2.6.23) مدمج داخل مجلد البرنامج tools/openvpn مع محوّل Wintun، فلا يحتاج تثبيتاً ولا winget. عند أول اتصال شغّل البرنامج كمدير ليُثبَّت تعريف المحوّل تلقائياً."},
+    {"id": "opencellid", "icon": "🗼", "name": "OpenCelliD", "service": "اكتشاف الأبراج على الخريطة",
+     "need": "مفتاح مجاني لخلايا أدق", "kind": "key", "url": "https://opencellid.org/",
+     "desc": "قاعدة خلايا اتصالات فعلية. سجّل مجاناً في الموقع، انسخ مفتاح API، والصقه هنا أو في تبويب الأبراج فتظهر خلايا LTE/5G بإحداثياتها."},
+    {"id": "cellmapper", "icon": "🗺️", "name": "CellMapper", "service": "موقع البرج الخادم وخلايا المشغّل",
+     "need": "موقع ويب — بلا تثبيت", "kind": "web", "url": "https://www.cellmapper.net/map",
+     "desc": "خريطة خلايا مجتمعية كما يستخدمها LTE H-Monitor. زر «CellMapper» في تبويب الأبراج يفتحها على مشغّلك وموقعك مباشرة."},
+    {"id": "bands", "icon": "📶", "name": "دمج الترددات CA", "service": "قفل ودمج ترددات 4G/5G",
+     "need": "مدمج — لا يحتاج تطبيقاً", "kind": "builtin", "url": "https://ltehmonitor.github.io/",
+     "desc": "قفل الترددات ودمجها وفحصها التلقائي مدمج في «الإشارة والترددات» ولا يحتاج أي تثبيت. اختيارياً: LTE H-Monitor أداة مراقبة خارجية إضافية (رابطها هنا)."},
+    {"id": "cloudflared", "icon": "☁️", "name": "Cloudflare Tunnel", "service": "النسخة السحابية والرابط الثابت",
+     "need": "يُثبَّت عند تفعيل الرابط الثابت", "kind": "install", "winget": "Cloudflare.cloudflared",
+     "url": "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/",
+     "desc": "يفتح البرنامج من أي مكان برابط ثابت آمن دون فتح منافذ في الراوتر."},
+    {"id": "ngrok", "icon": "🔗", "name": "ngrok", "service": "رابط مؤقت بديل للوصول عن بُعد",
+     "need": "اختياري — بديل Cloudflare", "kind": "install", "winget": "Ngrok.Ngrok",
+     "url": "https://ngrok.com/download",
+     "desc": "رابط وصول مؤقت سريع، يحتاج حساباً مجانياً ورمزاً من موقعه."},
+    {"id": "winget", "icon": "🧰", "name": "winget (مثبّت ويندوز)", "service": "التثبيت التلقائي لكل الأدوات أعلاه",
+     "need": "مدمج في ويندوز 10/11 غالباً", "kind": "web",
+     "url": "https://apps.microsoft.com/detail/9nblggh4nns1",
+     "desc": "مدير حزم مايكروسوفت الذي تستخدمه أزرار «تثبيت» هنا. إن غاب، ثبّت «App Installer» من متجر مايكروسوفت."},
+    {"id": "openvpn-mobile", "icon": "📱", "name": "OpenVPN Connect (جوال)", "service": "VPN على الجوال بملف .ovpn",
+     "need": "على الجوال لا الكمبيوتر", "kind": "web",
+     "url": "https://play.google.com/store/apps/details?id=net.openvpn.openvpn",
+     "desc": "لتشغيل ملف VPN الذي تنزّله من تبويب VPN على جوالك: ثبّت التطبيق ثم استورد الملف فيه. متوفر أيضاً على App Store."},
+]
+
+
+def _tool_exe(tid):
+    """مسار أداة مصاحبة حتى لو لم تكن في PATH العملية الحالية: تثبيت winget
+    يضع ngrok/cloudflared في WinGet\\Links أو Program Files، وwinget نفسه في
+    WindowsApps، ولا يُحدَّث PATH لبرنامج يعمل أصلاً (خصوصاً كمدير) — فالاكتفاء
+    بـ shutil.which يجعل البطاقة تقول «غير مثبّت» بعد تثبيت ناجح."""
+    exe = shutil.which(tid) or shutil.which(tid + ".exe")
+    if exe:
+        return exe
+    lad = os.environ.get("LocalAppData") or os.environ.get("LOCALAPPDATA") or ""
+    pf = os.environ.get("ProgramFiles") or r"C:\Program Files"
+    pf86 = os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
+    cands = []
+    if lad:
+        cands += [os.path.join(lad, "Microsoft", "WinGet", "Links", tid + ".exe"),
+                   os.path.join(lad, "Microsoft", "WindowsApps", tid + ".exe")]
+    if tid == "cloudflared":
+        cands += [os.path.join(pf, "cloudflared", "cloudflared.exe"),
+                  os.path.join(pf86, "cloudflared", "cloudflared.exe")]
+    cands.append(str(APP_DIR / "tools" / (tid + ".exe")))
+    return next((c for c in cands if os.path.exists(c)), None)
+
+
+def tool_status(t):
+    tid = t["id"]
+    if tid == "openvpn":
+        exe = None
+        try:
+            exe = SRV._ovpn_exe()
+        except Exception:
+            pass
+        return {"installed": bool(exe), "detail": exe or "غير مثبّت بعد"}
+    if tid == "opencellid":
+        has = bool(CFG.get("opencellid_key"))
+        return {"installed": has, "detail": "المفتاح محفوظ ✓" if has else "لا مفتاح بعد"}
+    if tid in ("cloudflared", "ngrok", "winget"):
+        exe = _tool_exe(tid)
+        return {"installed": bool(exe), "detail": exe or "غير مثبّت بعد"}
+    if tid == "bands":
+        return {"installed": True, "detail": "يعمل داخل البرنامج ✓"}
+    return {"installed": None, "detail": "يُفتح في المتصفح/الجوال"}
+
+
+@app.get("/api/tools")
+@admin_required
+def api_tools():
+    out = []
+    for t in TOOL_DEFS:
+        d = dict(t)
+        d.update(tool_status(t))
+        out.append(d)
+    return jsonify(tools=out, windows=IS_WIN, admin=SV.is_admin(),
+                   python=platform.python_version())
+
+
+@app.post("/api/tools/install")
+@admin_required
+def api_tools_install():
+    tid = str((request.get_json(silent=True) or {}).get("id") or "")
+    t = next((x for x in TOOL_DEFS if x["id"] == tid and x["kind"] == "install"), None)
+    if not t:
+        return jsonify(error="أداة غير قابلة للتثبيت من هنا"), 400
+    if CFG.get("router_url") == "demo":
+        return jsonify(ok=True, job=SV.start_job("تثبيت " + t["name"],
+                       lambda say: (say("وضع تجريبي: يُثبَّت " + t["name"] + " عبر winget على ويندوز"), True)[1]))
+    if not IS_WIN:
+        return jsonify(error="التثبيت التلقائي متاح على ويندوز — افتح رابط الأداة وثبّتها يدوياً"), 400
+    if not SV.is_admin():
+        return jsonify(error="التثبيت يحتاج صلاحيات مدير — أغلق البرنامج وشغّل Start-NetCenter-Admin.bat ثم أعد المحاولة"), 400
+    winget = _tool_exe("winget")
+    if not winget:
+        return jsonify(error="winget غير موجود على هذا الويندوز — ثبّت «App Installer» من متجر مايكروسوفت (بطاقة 🧰 في الأدوات المصاحبة) ثم أعد المحاولة، أو ثبّت الأداة من رابطها"), 400
+
+    def job(say):
+        say("تثبيت %s عبر winget (قد يستغرق دقائق)…" % t["name"])
+        ok = SV.ps_stream(say, "& $env:NC_WINGET install -e --id %s --silent --accept-package-agreements "
+                               "--accept-source-agreements --disable-interactivity; exit $LASTEXITCODE" % t["winget"],
+                          env={"WINGET": winget}, timeout=900)
+        say("اكتمل التثبيت ✓" if ok else "لم يكتمل — تحقق من الإنترنت أو ثبّت من رابط الأداة")
+        return ok
+    log("تثبيت أداة مصاحبة: " + t["name"])
+    return jsonify(ok=True, job=SV.start_job("تثبيت " + t["name"], job))
 
 
 @app.get("/api/events")
@@ -1630,53 +1807,192 @@ def api_logcsv():
 
 
 # ---------- speed test (from this PC through the router)
-SPEED = {"running": False, "mbps": None, "progress": 0, "t": None, "error": None}
-
-SPEED_SOURCES = [
-    ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=25000000"),
+# إعادة كتابة 7.5: القياس القديم كان مساراً واحداً متسلسلاً عبر ثلاثة مصادر
+# يجمع بايتاتها وأزمنتها معاً (ومصدر Hetzner ميت)، بلا User-Agent، ومهلة
+# المقبس لا تحدّ زمن القراءة الكلي — فكانت النتيجة خطأً أو رقماً مضللاً.
+# الآن: بينق + تحميل متعدد المسارات + رفع، مع إهمال فترة الإحماء ومصادر احتياطية.
+SPEED = {"running": False, "mbps": None, "up": None, "ping": None, "jitter": None,
+         "progress": 0, "phase": "", "source": "", "t": None, "error": None}
+SPEED_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NetCenter/" + VERSION,
+            "Accept-Encoding": "identity", "Cache-Control": "no-cache"}
+SPEED_FALLBACK = [
     ("OVH", "https://proof.ovh.net/files/100Mb.dat"),
-    ("Hetzner", "https://ash-speed.hetzner.com/100MB.bin"),
+    ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=50000000"),
 ]
 
 
-def measure_speed(budget=12.0, on_progress=None):
-    """قياس التحميل من عدة مصادر بالترتيب: يقبل القياس الجزئي ويرجع (mbps, error)."""
-    total, t0, last_err = 0, time.time(), ""
-    for name, url in SPEED_SOURCES:
-        if time.time() - t0 >= budget:
-            break
+def _speed_ping():
+    times = []
+    for _ in range(5):
         try:
-            sep = "&r=" if "?" in url else "?r="
-            with urllib.request.urlopen(url + sep + str(time.time()), timeout=12) as r:
-                while time.time() - t0 < budget:
-                    chunk = r.read(262144)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if on_progress:
-                        on_progress(total, t0)
+            t0 = time.time()
+            req = urllib.request.Request("https://speed.cloudflare.com/__down?bytes=0", headers=SPEED_UA)
+            with urllib.request.urlopen(req, timeout=4) as r:
+                r.read()
+            times.append((time.time() - t0) * 1000)
+        except Exception:
+            pass
+        time.sleep(0.15)
+    if not times:
+        try:
+            t0 = time.time()
+            socket.create_connection(("1.1.1.1", 443), timeout=4).close()
+            times = [(time.time() - t0) * 1000]
+        except Exception:
+            return None, None
+    times.sort()
+    med = times[len(times) // 2]
+    jit = (sum(abs(times[i] - times[i - 1]) for i in range(1, len(times))) / max(1, len(times) - 1)) if len(times) > 1 else 0
+    return round(med), round(jit)
+
+
+def _dl_worker(url, deadline, counter, lock, errors):
+    try:
+        req = urllib.request.Request(url, headers=SPEED_UA)
+        with urllib.request.urlopen(req, timeout=6) as r:
+            while time.time() < deadline:
+                chunk = r.read(262144)
+                if not chunk:
+                    break
+                with lock:
+                    counter[0] += len(chunk)
+    except Exception as e:
+        errors.append("%s: %s" % (type(e).__name__, str(e)[:80]))
+
+
+def _rate_from_samples(samples, warmup=1.2):
+    """السرعة من عينات (زمن, بايتات) بعد إهمال الإحماء — أدق من القسمة على الزمن الكلي."""
+    if len(samples) < 2:
+        return None
+    t0, b0 = samples[0]
+    base = next(((t, b) for t, b in samples if t - t0 >= warmup), samples[0])
+    t1, b1 = samples[-1]
+    if t1 - base[0] < 0.5 or b1 - base[1] <= 0:
+        # قياس قصير جداً (خط سريع أنهى الملف): ارجع للمعدل الكلي
+        if t1 > t0 and b1 > 0:
+            return round(b1 * 8 / (t1 - t0) / 1e6, 1)
+        return None
+    return round((b1 - base[1]) * 8 / (t1 - base[0]) / 1e6, 1)
+
+
+def measure_speed(budget=9.0, on_progress=None):
+    """تحميل متعدد المسارات من Cloudflare، واحتياطياً مصدر واحد. يرجع (mbps, error)."""
+    counter, lock, errors = [0], threading.Lock(), []
+    deadline = time.time() + budget
+    threads = [threading.Thread(target=_dl_worker, daemon=True,
+                                 args=("https://speed.cloudflare.com/__down?bytes=100000000", deadline, counter, lock, errors))
+               for _ in range(4)]
+    t0 = time.time()
+    for th in threads:
+        th.start()
+    samples = []
+    while time.time() < deadline and any(th.is_alive() for th in threads):
+        samples.append((time.time(), counter[0]))
+        if on_progress:
+            on_progress(counter[0], t0)
+        time.sleep(0.25)
+    samples.append((time.time(), counter[0]))
+    mbps = _rate_from_samples(samples)
+    if mbps and counter[0] >= 1_000_000:
+        SPEED["source"] = "Cloudflare ×4"
+        return mbps, ""
+    # احتياطي: كل مصدر بعدّاده وزمنه الخاصين (لا جمع بين المصادر)
+    last_err = "; ".join(errors[:2])
+    for name, url in SPEED_FALLBACK:
+        c2, e2 = [0], []
+        dl2 = time.time() + min(budget, 8.0)
+        th = threading.Thread(target=_dl_worker, args=(url, dl2, c2, threading.Lock(), e2), daemon=True)
+        start = time.time()
+        th.start()
+        smp = []
+        while time.time() < dl2 and th.is_alive():
+            smp.append((time.time(), c2[0]))
+            if on_progress:
+                on_progress(c2[0], start)
+            time.sleep(0.25)
+        smp.append((time.time(), c2[0]))
+        m2 = _rate_from_samples(smp)
+        if m2 and c2[0] >= 500_000:
+            SPEED["source"] = name
+            return m2, ""
+        last_err = "%s — %s" % (name, e2[0] if e2 else "بيانات غير كافية")
+    return None, last_err or "لم تصل أي بيانات من مصادر القياس — تحقق من الإنترنت"
+
+
+def measure_upload(budget=7.0, on_progress=None):
+    """رفع متعدد المسارات إلى Cloudflare __up بعدّ البايتات المرسلة فعلياً.
+
+    نستخدم urllib بمولّد (chunked) بدل http.client المباشر حتى يحترم
+    إعدادات البروكسي في النظام إن وجدت.
+    """
+    counter, lock, errors = [0], threading.Lock(), []
+    deadline = time.time() + budget
+    payload = b"x" * 131072
+
+    def worker():
+        def gen():
+            while time.time() < deadline:
+                with lock:
+                    counter[0] += len(payload)
+                yield payload
+        try:
+            req = urllib.request.Request("https://speed.cloudflare.com/__up", data=gen(), method="POST",
+                                         headers={**SPEED_UA, "Content-Type": "application/octet-stream"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                r.read()
         except Exception as e:
-            last_err = "%s — %s: %s" % (name, type(e).__name__, str(e)[:100])
-            if total >= 2_000_000:  # قياس جزئي كافٍ قبل انقطاع المصدر
-                break
-            continue
-    el = time.time() - t0
-    if total >= 2_000_000:
-        return round(total * 8 / max(0.01, el) / 1e6, 1), ""
-    return None, last_err or "لم تصل أي بيانات من مصادر القياس"
+            # إغلاقنا عند انتهاء المهلة قد يظهر كخطأ قراءة — لا يهم إن أُرسل ما يكفي
+            if time.time() < deadline:
+                errors.append("%s: %s" % (type(e).__name__, str(e)[:80]))
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(3)]
+    t0 = time.time()
+    for th in threads:
+        th.start()
+    samples = []
+    while time.time() < deadline and any(th.is_alive() for th in threads):
+        samples.append((time.time(), counter[0]))
+        if on_progress:
+            on_progress(counter[0], t0)
+        time.sleep(0.25)
+    samples.append((time.time(), counter[0]))
+    mbps = _rate_from_samples(samples)
+    if mbps and counter[0] >= 200_000:
+        return mbps, ""
+    return None, "; ".join(errors[:2]) or "تعذّر قياس الرفع"
 
 
 def run_speed():
-    SPEED.update(running=True, progress=0, mbps=None, error=None)
-    def prog(total, start):
-        el = time.time() - start
-        SPEED["mbps"] = round(total * 8 / max(0.01, el) / 1e6, 1)
-        SPEED["progress"] = min(100, round(el / 12 * 100))
-    mbps, err = measure_speed(12.0, prog)
-    SPEED["mbps"] = mbps if mbps is not None else -1
-    SPEED["error"] = err or None
-    SPEED.update(running=False, progress=100, t=time.time())
-    log(f"قياس السرعة: {SPEED['mbps']} ميجابت/ث" + (f" — السبب: {err}" if err else ""))
+    SPEED.update(running=True, progress=2, phase="ping", mbps=None, up=None, ping=None, jitter=None, error=None, source="")
+    try:
+        SPEED["ping"], SPEED["jitter"] = _speed_ping()
+        SPEED.update(phase="download", progress=10)
+
+        def prog(total, start):
+            el = time.time() - start
+            SPEED["mbps"] = round(total * 8 / max(0.01, el) / 1e6, 1)
+            SPEED["progress"] = min(60, 10 + round(el / 9 * 50))
+
+        mbps, err = measure_speed(9.0, prog)
+        SPEED["mbps"] = mbps if mbps is not None else -1
+        if mbps is not None:
+            SPEED.update(phase="upload", progress=62)
+
+            def uprog(total, start):
+                el = time.time() - start
+                SPEED["up"] = round(total * 8 / max(0.01, el) / 1e6, 1)
+                SPEED["progress"] = min(98, 62 + round(el / 7 * 36))
+
+            up, uerr = measure_upload(7.0, uprog)
+            SPEED["up"] = up
+            if uerr and up is None:
+                err = (err + " · الرفع: " + uerr).strip(" ·")
+        SPEED["error"] = err or None
+    except Exception as e:
+        SPEED.update(mbps=-1, error=str(e)[:160])
+    SPEED.update(running=False, progress=100, phase="done", t=time.time())
+    log(f"قياس السرعة: تحميل {SPEED['mbps']} · رفع {SPEED.get('up')} ميجابت/ث · بينق {SPEED.get('ping')}ms"
+        + (f" — {SPEED['error']}" if SPEED.get("error") else ""))
 
 
 @app.post("/api/speedtest")
@@ -1693,6 +2009,242 @@ def api_speed_start():
 @admin_required
 def api_speed():
     return jsonify(SPEED)
+
+
+# ============================================================ nearby towers on a map (7.5)
+# مصادر البيانات بصراحة: لا توجد قاعدة أبراج مجانية كاملة بلا مفتاح.
+# 1) الخلية الخادمة من الراوتر نفسه (Cell ID/eNB/PCI/PLMN) — حقيقية دائماً.
+# 2) OpenStreetMap (Overpass): أبراج/صوارٍ مرسومة فعلياً — تغطية متفاوتة.
+# 3) OpenCelliD بمفتاح مجاني يضعه المستخدم: خلايا اتصالات حقيقية بإحداثياتها.
+# 4) أبراج يضيفها المستخدم يدوياً على الخريطة.
+import math as _math
+
+CFG.setdefault("tower_loc", {})
+CFG.setdefault("manual_towers", [])
+S.towers_cache = {}
+
+
+def _haversine_m(lat1, lon1, lat2, lon2):
+    R = 6371000.0
+    p1, p2 = _math.radians(lat1), _math.radians(lat2)
+    dp, dl = _math.radians(lat2 - lat1), _math.radians(lon2 - lon1)
+    a = _math.sin(dp / 2) ** 2 + _math.cos(p1) * _math.cos(p2) * _math.sin(dl / 2) ** 2
+    return 2 * R * _math.asin(min(1, _math.sqrt(a)))
+
+
+def _bearing_deg(lat1, lon1, lat2, lon2):
+    p1, p2 = _math.radians(lat1), _math.radians(lat2)
+    dl = _math.radians(lon2 - lon1)
+    y = _math.sin(dl) * _math.cos(p2)
+    x = _math.cos(p1) * _math.sin(p2) - _math.sin(p1) * _math.cos(p2) * _math.cos(dl)
+    return round((_math.degrees(_math.atan2(y, x)) + 360) % 360)
+
+
+COMPASS_AR = ["الشمال", "الشمال الشرقي", "الشرق", "الجنوب الشرقي",
+              "الجنوب", "الجنوب الغربي", "الغرب", "الشمال الغربي"]
+
+
+def _tower_out(lat, lon, t):
+    d = _haversine_m(lat, lon, t["lat"], t["lon"])
+    b = _bearing_deg(lat, lon, t["lat"], t["lon"])
+    return {**t, "dist_m": round(d), "bearing": b, "compass": COMPASS_AR[int((b + 22.5) // 45) % 8]}
+
+
+def parse_overpass(elements, lat, lon):
+    out, seen = [], set()
+    for e in elements or []:
+        tags = e.get("tags") or {}
+        ttype = str(tags.get("tower:type") or "").lower()
+        if ttype in ("lighting", "observation", "watchtower", "bell_tower", "clock", "minaret", "water_tower"):
+            continue
+        if tags.get("man_made") == "water_tower":
+            continue
+        la = e.get("lat") or (e.get("center") or {}).get("lat")
+        lo = e.get("lon") or (e.get("center") or {}).get("lon")
+        if la is None or lo is None:
+            continue
+        key = (round(float(la), 5), round(float(lo), 5))
+        if key in seen:
+            continue
+        seen.add(key)
+        name = tags.get("name") or tags.get("operator") or ("برج اتصالات" if ttype == "communication" else "صارٍ/برج")
+        out.append(_tower_out(lat, lon, {
+            "id": "osm-%s-%s" % (e.get("type"), e.get("id")), "name": str(name)[:60],
+            "operator": str(tags.get("operator") or "")[:40],
+            "kind": "communication" if ttype == "communication" or tags.get("telecom") else "mast",
+            "lat": float(la), "lon": float(lo), "source": "OpenStreetMap",
+            "height": tags.get("height") or "", "ref": str(tags.get("ref") or "")[:30]}))
+    return sorted(out, key=lambda x: x["dist_m"])
+
+
+def fetch_osm_towers(lat, lon, radius):
+    """سباق مرايا Overpass: أول رد صالح يفوز (المرآة الرئيسية بطيئة أحياناً)."""
+    import urllib.parse
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    q = (f'[out:json][timeout:20];('
+         f'node["man_made"~"mast|tower"](around:{radius},{lat},{lon});'
+         f'way["man_made"~"mast|tower"](around:{radius},{lat},{lon});'
+         f'node["tower:type"="communication"](around:{radius},{lat},{lon});'
+         f');out center tags 120;')
+    mirrors = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+               "https://overpass-api.de/api/interpreter",
+               "https://overpass.kumi.systems/api/interpreter",
+               "https://overpass.private.coffee/api/interpreter"]
+
+    def one(url):
+        req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": q}).encode(),
+                                     headers={"User-Agent": "curl/8.5.0 NetCenter/8.0"})
+        with urllib.request.urlopen(req, timeout=35) as r:
+            data = json.loads(r.read().decode("utf-8", "ignore"))
+            if data.get("error"):
+                raise RuntimeError(str(data["error"])[:80])
+            return data.get("elements") or []
+
+    errs = []
+    with ThreadPoolExecutor(len(mirrors)) as ex:
+        futs = {ex.submit(one, u): u for u in mirrors}
+        for fut in as_completed(futs, timeout=40):
+            try:
+                els = fut.result()
+                return parse_overpass(els, lat, lon), ""
+            except Exception as e:
+                errs.append(type(e).__name__)
+    return [], "خدمة بيانات الأبراج مشغولة الآن، فالخريطة تعرض موقعك والبرج الخادم فقط. أعد المحاولة بعد قليل، أو افتح CellMapper لرؤية خلايا مشغّلك حولك."
+
+
+def fetch_opencellid_towers(lat, lon, radius, key):
+    """خلايا اتصالات حقيقية من OpenCelliD (مفتاح مجاني من opencellid.org)."""
+    import urllib.parse
+    dlat = radius / 111320.0
+    dlon = radius / (111320.0 * max(0.2, _math.cos(_math.radians(lat))))
+    bbox = f"{lat-dlat:.5f},{lon-dlon:.5f},{lat+dlat:.5f},{lon+dlon:.5f}"
+    url = "https://opencellid.org/cell/getInArea?" + urllib.parse.urlencode(
+        {"key": key, "BBOX": bbox, "format": "json", "limit": 200})
+    req = urllib.request.Request(url, headers={"User-Agent": "NetCenter/" + VERSION})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8", "ignore"))
+    if isinstance(data, dict) and data.get("error"):
+        raise RuntimeError(str(data["error"])[:120])
+    out = []
+    for c in (data.get("cells") or []):
+        try:
+            la, lo = float(c["lat"]), float(c["lon"])
+        except Exception:
+            continue
+        radio = str(c.get("radio") or "").upper()
+        out.append(_tower_out(lat, lon, {
+            "id": "ocid-%s-%s" % (c.get("cell"), c.get("area")),
+            "name": f"خلية {radio} {c.get('cell')}", "operator": f"MCC {c.get('mcc')} · MNC {c.get('mnc')}",
+            "kind": radio.lower() or "cell", "lat": la, "lon": lo, "source": "OpenCelliD",
+            "samples": c.get("samples"), "range_m": c.get("range")}))
+    return sorted([t for t in out if t["dist_m"] <= radius * 1.2], key=lambda x: x["dist_m"])
+
+
+def demo_towers(lat, lon):
+    rows = [("برج زين — الحي الشمالي", "zain KSA", 0.012, 0.008, "communication"),
+            ("برج STC", "STC", -0.009, 0.014, "communication"),
+            ("برج موبايلي", "Mobily", 0.020, -0.011, "communication"),
+            ("صارٍ مشترك", "", -0.018, -0.016, "mast"),
+            ("برج زين — الطريق الرئيسي", "zain KSA", 0.031, 0.020, "communication")]
+    return sorted((_tower_out(lat, lon, {"id": f"demo-{i}", "name": n, "operator": o, "kind": k,
+                                         "lat": lat + dla, "lon": lon + dlo, "source": "محاكاة"})
+                   for i, (n, o, dla, dlo, k) in enumerate(rows)), key=lambda x: x["dist_m"])
+
+
+
+def cellmapper_url(plmn, loc):
+    """رابط CellMapper بأسلوب LTE H-Monitor: خلايا المشغّل حول موقع المستخدم."""
+    m = re.match(r"^(\d{3})(\d{2,3})$", str(plmn or ""))
+    if not m:
+        return ""
+    base = "https://www.cellmapper.net/map?MCC=%s&MNC=%s&type=LTE" % (m.group(1), m.group(2))
+    if loc and loc.get("lat") is not None:
+        base += "&latitude=%s&longitude=%s&zoom=13" % (loc.get("lat"), loc.get("lon"))
+    return base
+
+
+def serving_cell():
+    st = S.last or {}
+    if not st and S.router is not None:
+        try:
+            st = S.router.status()
+        except Exception:
+            st = {}
+    out = {k: st.get(k) for k in ("operator", "lteBand", "nr", "has5g", "rsrp", "sinr", "nrRsrp", "nrSinr",
+                                   "cellId", "enbId", "sector", "pci", "earfcn", "plmn", "tac", "connected")}
+    loc = (CFG.get("towers") or {}).get("loc") or {}
+    out["cellmapper"] = cellmapper_url(st.get("plmn"), loc if loc.get("lat") is not None else None)
+    return out
+
+
+@app.get("/api/towers")
+@admin_required
+def api_towers_get():
+    return jsonify(loc=CFG.get("tower_loc") or {}, serving=serving_cell(),
+                   has_key=bool(CFG.get("opencellid_key")), manual=CFG.get("manual_towers") or [])
+
+
+@app.post("/api/towers")
+@admin_required
+def api_towers():
+    j = request.json or {}
+    if j.get("action") == "key":
+        CFG["opencellid_key"] = str(j.get("key") or "").strip()[:80]
+        save_json(CFG_FILE, CFG)
+        S.towers_cache.clear()
+        return jsonify(ok=True, has_key=bool(CFG["opencellid_key"]))
+    if j.get("action") in ("add_manual", "del_manual"):
+        if j["action"] == "add_manual":
+            try:
+                la, lo = float(j["lat"]), float(j["lon"])
+            except Exception:
+                return jsonify(error="loc", message="إحداثيات غير صالحة"), 400
+            CFG.setdefault("manual_towers", []).append(
+                {"id": "manual-" + secrets.token_hex(3), "name": str(j.get("name") or "برج مضاف يدوياً")[:60],
+                 "operator": str(j.get("operator") or "")[:40], "kind": "manual", "lat": la, "lon": lo, "source": "يدوي"})
+        else:
+            CFG["manual_towers"] = [t for t in CFG.get("manual_towers", []) if t.get("id") != j.get("id")]
+        save_json(CFG_FILE, CFG)
+        return jsonify(ok=True, manual=CFG["manual_towers"])
+    try:
+        lat, lon = float(j.get("lat")), float(j.get("lon"))
+    except (TypeError, ValueError):
+        loc = CFG.get("tower_loc") or {}
+        if not loc:
+            return jsonify(error="loc", message="حدّد موقعك أولاً (زر موقعي أو إدخال الإحداثيات)"), 400
+        lat, lon = float(loc["lat"]), float(loc["lon"])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return jsonify(error="loc", message="إحداثيات خارج النطاق"), 400
+    radius = max(1000, min(20000, int(j.get("radius") or 5000)))
+    if j.get("save", True):
+        CFG["tower_loc"] = {"lat": lat, "lon": lon}
+        save_json(CFG_FILE, CFG)
+    cache_key = (round(lat, 3), round(lon, 3), radius, bool(CFG.get("opencellid_key")))
+    cached = S.towers_cache.get(cache_key)
+    if cached and time.time() - cached[0] < 3600 and not j.get("refresh"):
+        towers, notes = cached[1], cached[2]
+    else:
+        towers, notes = [], []
+        if CFG.get("router_url") == "demo":
+            towers = demo_towers(lat, lon)
+            notes.append("وضع المحاكاة: أبراج تجريبية حول موقعك")
+        else:
+            osm, err = fetch_osm_towers(lat, lon, radius)
+            towers += osm
+            if err:
+                notes.append(err)
+            elif not osm:
+                notes.append("لا أبراج مرسومة في OpenStreetMap ضمن النطاق — جرّب نطاقاً أوسع أو أضف مفتاح OpenCelliD المجاني لخلايا الاتصالات الفعلية")
+            if CFG.get("opencellid_key"):
+                try:
+                    towers += fetch_opencellid_towers(lat, lon, radius, CFG["opencellid_key"])
+                except Exception as e:
+                    notes.append("OpenCelliD: " + str(e)[:120])
+        S.towers_cache[cache_key] = (time.time(), towers, notes)
+    manual = [_tower_out(lat, lon, dict(t)) for t in CFG.get("manual_towers", [])]
+    all_t = sorted(towers + manual, key=lambda x: x["dist_m"])[:80]
+    return jsonify(ok=True, lat=lat, lon=lon, radius=radius, towers=all_t, notes=notes,
+                   serving=serving_cell(), has_key=bool(CFG.get("opencellid_key")))
 
 
 # ============================================================ file sharing
@@ -2683,8 +3235,6 @@ def api_shares_map():
 
 
 # ============================================================ free VPN (VPN Gate — University of Tsukuba public relay servers)
-VPNGATE_URL = "http://www.vpngate.net/api/iphone/"
-S.vpngate = {"t": 0, "servers": [], "err": ""}
 CFG.setdefault("vpn_fav", ["SA", "EG", "IS", "TH"])  # الدول المفضلة تظهر أولاً دائماً
 S.vpn_state = load_json(DATA / "vpn.json", {"target": "", "country": "", "host": "", "ip": ""})
 AR_COUNTRY = {"JP": "اليابان", "KR": "كوريا الجنوبية", "US": "أمريكا", "TH": "تايلاند", "VN": "فيتنام", "RU": "روسيا", "DE": "ألمانيا", "GB": "بريطانيا",
@@ -2694,32 +3244,19 @@ AR_COUNTRY = {"JP": "اليابان", "KR": "كوريا الجنوبية", "US":
               "KZ": "كازاخستان", "MX": "المكسيك", "AR": "الأرجنتين", "CL": "تشيلي", "FI": "فنلندا", "NO": "النرويج", "AT": "النمسا", "CZ": "التشيك"}
 
 
-def vpngate_demo():
-    rows = []
-    for i, (cc, name, ping, mbps, ses) in enumerate([("JP", "Japan", 128, 412, 31), ("JP", "Japan", 140, 96, 12), ("KR", "Korea Republic of", 110, 286, 44),
-                                                     ("US", "United States", 210, 155, 9), ("DE", "Germany", 95, 88, 5), ("TH", "Thailand", 120, 64, 18),
-                                                     ("GB", "United Kingdom", 104, 120, 3), ("SG", "Singapore", 88, 205, 22), ("NL", "Netherlands", 99, 140, 7),
-                                                     ("CA", "Canada", 230, 72, 2), ("TR", "Turkey", 70, 45, 4), ("FR", "France", 101, 60, 2), ("EG", "Egypt", 45, 30, 3), ("IS", "Iceland", 140, 55, 1)]):
-        rows.append({"host": f"public-vpn-{100 + i}", "ip": f"219.100.37.{40 + i}", "score": 900000 - i * 40000, "ping": ping, "mbps": mbps, "cc": cc,
-                     "country": name, "sessions": ses, "uptime_h": 30 + i * 11, "log": "2weeks", "ovpn": True})
-    return rows
+VPNGATE_SOURCES = [
+    ("VPN Gate الرسمي", "http://www.vpngate.net/api/iphone/"),
+    ("مرآة jsDelivr", "https://fastly.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"),
+    ("مرآة jsDelivr ٢", "https://gcore.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"),
+    ("مرآة jsDelivr ٣", "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"),
+]
+BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+              "Accept": "text/plain,*/*", "Accept-Language": "en-US,en;q=0.8"}
 
 
-def vpngate_fetch(force=False):
-    if not force and S.vpngate["servers"] and time.time() - S.vpngate["t"] < 900:
-        return S.vpngate
-    if CFG.get("router_url") == "demo":
-        S.vpngate.update(t=time.time(), servers=vpngate_demo(), err="", ovpn={})
-        return S.vpngate
+def _vpngate_parse(raw):
     import csv
     import io
-    import urllib.request
-    try:
-        req = urllib.request.Request(VPNGATE_URL, headers={"User-Agent": "NetCenter/" + VERSION})
-        raw = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
-    except Exception as e:
-        S.vpngate["err"] = "تعذّر تحميل قائمة خوادم VPN Gate: " + str(e)[:120]
-        return S.vpngate
     lines = [l for l in raw.splitlines() if l and not l.startswith("*")]
     if lines and lines[0].startswith("#"):
         lines[0] = lines[0][1:]
@@ -2738,8 +3275,207 @@ def vpngate_fetch(force=False):
                 ovpn[ip] = r["OpenVPN_ConfigData_Base64"]
         except (ValueError, TypeError):
             continue
-    S.vpngate.update(t=time.time(), servers=out, err="" if out else "القائمة فارغة — حاول لاحقاً", ovpn=ovpn)
+    return out, ovpn
+
+
+def _bundled_vpn_profiles():
+    """ملفات .ovpn المدمجة في الحزمة: احتياطي يعمل حتى لو حُجبت كل قوائم الخوادم."""
+    import base64 as _b64
+    out, ovpn = [], {}
+    d = str(APP_DIR / "VPN-profiles")
+    cc_map = {"japan": ("JP", "Japan"), "korea": ("KR", "Korea Republic of"), "thailand": ("TH", "Thailand"),
+              "russia": ("RU", "Russia"), "romania": ("RO", "Romania"), "usa": ("US", "United States"),
+              "germany": ("DE", "Germany"), "netherlands": ("NL", "Netherlands")}
+    try:
+        for fn in sorted(os.listdir(d)):
+            if not fn.lower().endswith(".ovpn"):
+                continue
+            txt = open(os.path.join(d, fn), encoding="utf-8", errors="ignore").read()
+            m = re.search(r"^remote\s+(\S+)\s+(\d+)", txt, re.M)
+            if not m or not ip_ok(m.group(1)):
+                continue
+            ip = m.group(1)
+            cc, country = ("", "")
+            mcc = re.search(r"VPN-([A-Z]{2})-", fn)
+            if mcc:
+                cc = mcc.group(1)
+                country = {"JP": "Japan", "KR": "Korea Republic of", "CA": "Canada", "HR": "Croatia",
+                           "LV": "Latvia", "NL": "Netherlands", "TH": "Thailand", "RU": "Russia",
+                           "RO": "Romania", "US": "United States", "DE": "Germany"}.get(cc, "")
+            for k, v in cc_map.items():
+                if not cc and k in fn.lower():
+                    cc, country = v
+            out.append({"host": fn[:-5], "ip": ip, "score": 0, "ping": None, "mbps": 0, "cc": cc,
+                        "country": country, "sessions": 0, "uptime_h": 0, "log": "", "ovpn": True, "bundled": True})
+            ovpn[ip] = _b64.b64encode(txt.encode()).decode()
+    except OSError:
+        pass
+    return out, ovpn
+
+
+def vpngate_demo():
+    rows = []
+    for i, (cc, name, ping, mbps, ses) in enumerate([("JP", "Japan", 128, 412, 31), ("JP", "Japan", 140, 96, 12), ("KR", "Korea Republic of", 110, 286, 44),
+                                                     ("US", "United States", 210, 155, 9), ("DE", "Germany", 95, 88, 5), ("TH", "Thailand", 120, 64, 18),
+                                                     ("GB", "United Kingdom", 104, 120, 3), ("SG", "Singapore", 88, 205, 22), ("NL", "Netherlands", 99, 140, 7),
+                                                     ("CA", "Canada", 230, 72, 2), ("TR", "Turkey", 70, 45, 4), ("FR", "France", 101, 60, 2), ("EG", "Egypt", 45, 30, 3), ("IS", "Iceland", 140, 55, 1)]):
+        rows.append({"host": f"public-vpn-{100 + i}", "ip": f"219.100.37.{40 + i}", "score": 900000 - i * 40000, "ping": ping, "mbps": mbps, "cc": cc,
+                     "country": name, "sessions": ses, "uptime_h": 30 + i * 11, "log": "2weeks", "ovpn": True})
+    return rows
+
+
+def vpngate_fetch(force=False):
+    if not force and S.vpngate["servers"] and time.time() - S.vpngate["t"] < 900:
+        return S.vpngate
+    if CFG.get("router_url") == "demo":
+        S.vpngate.update(t=time.time(), servers=vpngate_demo(), err="", ovpn={}, source="تجريبي")
+        return S.vpngate
+    import urllib.request
+    cache = str(DATA / "vpngate-cache.csv")
+    errors = []
+    for name, url in VPNGATE_SOURCES:
+        try:
+            req = urllib.request.Request(url, headers=BROWSER_UA)
+            raw = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+            out, ovpn = _vpngate_parse(raw)
+            if len(out) >= 10:
+                try:
+                    os.makedirs(DATA, exist_ok=True)
+                    open(cache, "w", encoding="utf-8").write(raw)
+                except OSError:
+                    pass
+                S.vpngate.update(t=time.time(), servers=out, err="", ovpn=ovpn, source=name)
+                return S.vpngate
+            errors.append(name + ": قائمة قصيرة")
+        except Exception as e:
+            errors.append(name + ": " + str(e)[:60])
+    # كل المصادر محجوبة (403 مثلاً): آخر قائمة ناجحة من القرص، ثم الملفات المدمجة
+    try:
+        out, ovpn = _vpngate_parse(open(cache, encoding="utf-8").read())
+        if out:
+            S.vpngate.update(t=time.time(), servers=out, ovpn=ovpn, source="آخر قائمة محفوظة",
+                             err="تعذّر تحديث القائمة الآن، فاستخدمت آخر قائمة محفوظة على جهازك.")
+            return S.vpngate
+    except OSError:
+        pass
+    out, ovpn = _bundled_vpn_profiles()
+    if out:
+        S.vpngate.update(t=time.time(), servers=out, ovpn=ovpn, source="ملفات مدمجة",
+                         err="مصادر قائمة الخوادم محجوبة على شبكتك الآن، فاستخدمت ملفات VPN المدمجة في البرنامج — جرّب الاتصال مباشرة.")
+        return S.vpngate
+    S.vpngate["err"] = "تعذّر تحميل قائمة خوادم VPN من كل المصادر. تحقق من اتصال الإنترنت ثم أعد المحاولة."
     return S.vpngate
+
+
+# حالة اتصال VPN الحية بأسلوب Avira: زر واحد، تجربة أفضل الخوادم تباعاً،
+# تحقق من تغيّر IP العام، وحالة تُعرض لحظياً بدل انتظار طلب واحد طويل يفشل بصمت
+VPN_JOB = {"running": False, "phase": "idle", "msg": "", "attempt": 0, "of": 0,
+           "country": "", "cc": "", "ip": "", "public_ip": "", "before_ip": "", "t": None, "error": ""}
+
+
+def public_ip(timeout=4):
+    for url in ("https://speed.cloudflare.com/cdn-cgi/trace", "https://api.ipify.org"):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "NetCenter/" + VERSION})
+            txt = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+            m = re.search(r"(?:^|\n)ip=([0-9a-fA-F:.]+)", txt) or re.search(r"^([0-9.]+)$", txt.strip())
+            if m:
+                return m.group(1)
+        except Exception:
+            continue
+    return ""
+
+
+def vpn_candidates(cc="", limit=5):
+    """أفضل الخوادم مرتبة: سرعة عالية، بينق منخفض، جلسات أقل — مع تفضيل وجود ملف OpenVPN."""
+    g = vpngate_fetch()
+    rows = [x for x in g["servers"] if x.get("ovpn") and (not cc or x["cc"] == cc)]
+    rows.sort(key=lambda x: -((x["mbps"] or 0) / (1 + (x["ping"] or 300) / 100) / (1 + x["sessions"] / 50)))
+    # تنويع: لا تجرّب 5 خوادم من نفس الدولة في الاتصال السريع العام
+    if not cc:
+        seen, out = {}, []
+        for x in rows:
+            if seen.get(x["cc"], 0) >= 2:
+                continue
+            seen[x["cc"]] = seen.get(x["cc"], 0) + 1
+            out.append(x)
+            if len(out) >= limit:
+                break
+        return out
+    return rows[:limit]
+
+
+def vpn_connect_job(cc="", first_ip="", killswitch=False):
+    """يعمل في الخلفية: يجرّب الخوادم تباعاً حتى ينجح واحد ويتحقق من IP العام."""
+    VPN_JOB.update(running=True, phase="searching", msg="يبحث عن أفضل خادم…", attempt=0,
+                   country="", cc=cc, ip="", public_ip="", error="", t=time.time())
+    try:
+        VPN_JOB["before_ip"] = public_ip()
+        cands = vpn_candidates(cc, 5)
+        if first_ip:
+            cands = sorted(cands, key=lambda x: x["ip"] != first_ip)
+            if not any(x["ip"] == first_ip for x in cands):
+                g = vpngate_fetch()
+                hit = next((x for x in g["servers"] if x["ip"] == first_ip), None)
+                if hit:
+                    cands = [hit] + cands[:4]
+        if not cands:
+            raise RuntimeError("لا توجد خوادم متاحة الآن" + (f" في {AR_COUNTRY.get(cc, cc)}" if cc else "") + " — حدّث القائمة وحاول لاحقاً")
+        VPN_JOB["of"] = len(cands)
+        errs = []
+        for i, sv in enumerate(cands, 1):
+            name = AR_COUNTRY.get(sv["cc"], sv["country"])
+            VPN_JOB.update(phase="connecting", attempt=i, country=name, cc=sv["cc"], ip=sv["ip"],
+                           msg=f"يتصل بـ{name} (محاولة {i} من {len(cands)})…")
+            try:
+                if CFG.get("router_url") == "demo":
+                    SRV.vpn_connect_ovpn(sv["ip"], "")
+                else:
+                    SRV.vpn_connect_ovpn(sv["ip"], vpn_profile(sv["ip"]))
+            except Exception as e:
+                errs.append(f"{name}: {e}")
+                # خطأ صلاحيات/تثبيت لن يصلحه خادم آخر — توقف فوراً برسالة واضحة
+                if any(k in str(e) for k in ("كمدير", "غير مثبّت", "TAP", "Wintun")):
+                    raise
+                continue
+            VPN_JOB.update(phase="verifying", msg="متصل — يتحقق من عنوان IP الجديد…")
+            time.sleep(1.5)
+            now_ip = public_ip()
+            VPN_JOB["public_ip"] = now_ip
+            if killswitch:
+                try:
+                    SRV.vpn_killswitch(True)
+                except Exception as e:
+                    log("مفتاح إيقاف الطوارئ: " + str(e))
+            S.vpn_state = {"target": "pc", "country": name, "cc": sv["cc"], "host": sv["host"],
+                           "ip": sv["ip"], "public_ip": now_ip, "killswitch": bool(killswitch), "t": time.time()}
+            save_json(DATA / "vpn.json", S.vpn_state)
+            warn = "" if (now_ip and now_ip != VPN_JOB["before_ip"]) else " (تعذّر التحقق من تغيّر IP — تأكد من موقعك)"
+            VPN_JOB.update(phase="connected", msg=f"متصل بـ{name}{warn}", error="")
+            log(f"VPN على هذا الكمبيوتر ← {name} ({sv['ip']})" + (f" — IP العام {now_ip}" if now_ip else ""))
+            return
+        raise RuntimeError("فشلت كل المحاولات — " + " · ".join(errs)[:280])
+    except Exception as e:
+        VPN_JOB.update(phase="failed", error=str(e)[:320], msg=str(e)[:320])
+        log("VPN: " + str(e)[:200])
+    finally:
+        VPN_JOB["running"] = False
+
+
+@app.get("/api/vpn/status")
+@admin_required
+def api_vpn_status():
+    pc = {}
+    try:
+        pc = SRV.vpn_status()
+    except Exception:
+        pass
+    # مصالحة الحالة المحفوظة مع الواقع: لا نعرض «متصل» لعملية ميتة
+    if S.vpn_state.get("target") == "pc" and not pc.get("connected") and not VPN_JOB["running"] \
+            and CFG.get("router_url") != "demo":
+        S.vpn_state = {"target": "", "country": "", "host": "", "ip": ""}
+        save_json(DATA / "vpn.json", S.vpn_state)
+    return jsonify(job=VPN_JOB, pc=pc, state=S.vpn_state)
 
 
 @app.get("/api/vpn")
@@ -2769,7 +3505,10 @@ def api_vpn():
     rt = None
     if S.router is not None and getattr(S.router, "caps", {}).get("vpn"):
         rt = safe(lambda: S.router.vpn_get(), None)
-    return jsonify(countries=countries, favorites=favorites, err=g.get("err", ""), updated=g["t"], state=S.vpn_state, pc=pc, router=rt,
+    if S.vpn_state.get("target") == "pc" and not pc.get("connected") and not VPN_JOB["running"] and CFG.get("router_url") != "demo":
+        S.vpn_state = {"target": "", "country": "", "host": "", "ip": ""}
+        save_json(DATA / "vpn.json", S.vpn_state)
+    return jsonify(countries=countries, favorites=favorites, err=g.get("err", ""), source=g.get("source",""), updated=g["t"], state=S.vpn_state, pc=pc, router=rt, job=VPN_JOB,
                    routerCan=bool(getattr(S.router, "caps", {}).get("vpn")), windows=SV.IS_WIN or CFG.get("router_url") == "demo")
 
 
@@ -2779,8 +3518,10 @@ def api_vpn_do():
     j = request.json or {}
     act, target = j.get("action"), j.get("target")
     ip = str(j.get("ip") or "")
-    if act == "connect" and not ip_ok(ip):
+    if act == "connect" and target == "router" and not ip_ok(ip):
         return jsonify(error="ip", message="اختر خادماً"), 400
+    if ip and not ip_ok(ip):
+        ip = ""
 
     def done(msg):
         if act == "connect":
@@ -2792,27 +3533,19 @@ def api_vpn_do():
         return jsonify(ok=True, state=S.vpn_state)
     if target == "pc":
         if act == "connect":
-            def pc_connect():
-                errs = []
-                prof = None
-                try:
-                    prof = vpn_profile(ip) if CFG.get("router_url") != "demo" else ""
-                except Exception as e:
-                    errs.append(str(e))
-                if prof is not None:
-                    try:
-                        SRV.vpn_connect_ovpn(ip, prof)
-                        return done(f"VPN (OpenVPN) على هذا الكمبيوتر ← {j.get('country')} ({ip})")
-                    except Exception as e:
-                        errs.append("OpenVPN: " + str(e))
-                try:
-                    SRV.vpn_connect(ip)
-                    return done(f"VPN (L2TP) على هذا الكمبيوتر ← {j.get('country')} ({ip})")
-                except Exception as e:
-                    errs.append("L2TP: " + str(e))
-                raise RuntimeError(" · ".join(errs)[:300])
-            return srv_call(pc_connect)
-        return srv_call(lambda: (SRV.vpn_disconnect(), done("فصل VPN عن هذا الكمبيوتر"))[1])
+            # بأسلوب Avira: لا نعلّق على خادم واحد ولا نسقط إلى L2TP المعروف بفشله
+            # (789) — نجرب أفضل 5 خوادم في الخلفية والواجهة تتابع الحالة لحظة بلحظة
+            if VPN_JOB["running"]:
+                return jsonify(ok=True, job=VPN_JOB, state=S.vpn_state)
+            cc = re.sub(r"[^A-Z]", "", str(j.get("cc") or "").upper())[:2]
+            threading.Thread(target=vpn_connect_job,
+                             args=(cc, ip, bool(j.get("killswitch"))), daemon=True).start()
+            return jsonify(ok=True, job=VPN_JOB, state=S.vpn_state)
+        def _off():
+            SRV.vpn_disconnect()
+            VPN_JOB.update(running=False, phase="idle", msg="", error="")
+            return done("فصل VPN عن هذا الكمبيوتر")
+        return srv_call(_off)
     if target == "router":
         if S.router is None or not getattr(S.router, "caps", {}).get("vpn"):
             return jsonify(error="unsupported", message="هذا الراوتر لا يدعم الإعداد التلقائي"), 400
@@ -2827,7 +3560,10 @@ def api_vpn_do():
 def vpn_patch(cfg: str) -> str:
     """يجعل ملف VPN Gate متوافقاً مع OpenVPN الحديث (OpenVPN Connect على الجوال و2.6 على ويندوز)."""
     cfg = cfg.replace("\r\n", "\n")
-    cfg = re.sub(r"(?m)^\s*(data-ciphers|data-ciphers-fallback|ncp-ciphers)\b.*$\n?", "", cfg)
+    # resolv-retry infinite يعلّق الاتصال للأبد عند تعذّر الوصول للخادم
+    cfg = re.sub(r"(?m)^\s*(data-ciphers|data-ciphers-fallback|ncp-ciphers|resolv-retry)\b.*$\n?", "", cfg)
+    if not re.search(r"(?m)^\s*auth-user-pass\b", cfg):
+        cfg = re.sub(r"(?m)^(client\s*)$", r"\1\nauth-user-pass", cfg, count=1)
     m = re.search(r"(?m)^\s*cipher\s+(\S+)", cfg)
     c = m.group(1) if m else "AES-128-CBC"
     head = f"data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:{c}\ndata-ciphers-fallback {c}\n"
@@ -2839,7 +3575,7 @@ def vpn_profile(ip):
     b64 = (g.get("ovpn") or {}).get(ip)
     if not b64:
         raise RuntimeError("لا يوجد ملف OpenVPN لهذا الخادم — حدّث القائمة")
-    return base64.b64decode(b64).decode("utf-8", "ignore")
+    return vpn_patch(base64.b64decode(b64).decode("utf-8", "ignore"))
 
 
 @app.post("/api/vpn/fav")
@@ -2929,17 +3665,26 @@ def _cap(name):
 @need_router
 def api_limit():
     j = request.json or {}
-    if not _cap("limits"):
-        return jsonify(error="unsupported", message="حدود السرعة متاحة في راوترات MikroTik"), 400
     try:
         down = float(j.get("down") or 0)
         up = float(j.get("up") or 0)
-    except ValueError:
+    except (ValueError, TypeError):
         return jsonify(error="num", message="اكتب أرقاماً"), 400
-    S.router.set_limit(j.get("ip", ""), j["mac"], down, up)
-    log(f"حد سرعة {j.get('name') or j['mac']}: " + (f"تنزيل {down:g} / رفع {up:g} ميجابت" if (down or up) else "بلا حد"))
+    mac = j["mac"]
+    lims = CFG.setdefault("device_limits", {})
+    if down or up:
+        lims[mac] = {"down": down or None, "up": up or None}
+    else:
+        lims.pop(mac, None)
+    save_json(CFG_FILE, CFG)
+    applied = False
+    if _cap("limits"):
+        S.router.set_limit(j.get("ip", ""), mac, down, up)
+        applied = True
+    log(f"حد سرعة {j.get('name') or mac}: " + (f"تنزيل {down:g} / رفع {up:g} ميجابت" if (down or up) else "بلا حد")
+        + ("" if applied else " (محفوظ — الراوتر لا يكشف QoS)"))
     S.devcache_t = 0
-    return jsonify(ok=True)
+    return jsonify(ok=True, applied=applied)
 
 
 @app.get("/api/usage")
@@ -3397,6 +4142,56 @@ def api_lanscan():
 
 
 # ============================================================ web / internet tools
+
+@app.get("/api/vpn/diagnostics")
+@admin_required
+def api_vpn_diag():
+    try:
+        return jsonify(SRV.vpn_diagnostics())
+    except Exception as e:
+        return jsonify(error=str(e)[:200]), 200
+
+
+@app.post("/api/vpn/adapter")
+@admin_required
+def api_vpn_adapter():
+    if not SV.is_admin() and CFG.get("router_url") != "demo":
+        return jsonify(error="إنشاء المحوّل يحتاج تشغيل البرنامج كمدير (Start-NetCenter-Admin.bat)"), 400
+    ok, why = SRV.ensure_wintun_adapter()
+    return jsonify(ok=ok, message=why), (200 if ok else 400)
+
+
+@app.get("/api/authority")
+@admin_required
+def api_authority():
+    """مركز الصلاحيات: ماذا يستطيع البرنامج فعله على هذه الشبكة فعلاً؟"""
+    caps = getattr(S.router, "caps", {}) if S.router is not None else {}
+    diag = {}
+    try:
+        diag = SRV.vpn_diagnostics()
+    except Exception:
+        pass
+    checks = [
+        {"name": "صلاحيات مدير ويندوز", "ok": bool(diag.get("admin")), "why": "لازمة لـ VPN والجدار الناري والخدمات",
+         "fix": "شغّل Start-NetCenter-Admin.bat"},
+        {"name": "التحكم بالراوتر", "ok": S.router is not None, "why": "قفل الترددات والحظر والجداول",
+         "fix": "اربط الراوتر من الإعدادات"},
+        {"name": "قفل ودمج الترددات", "ok": bool(caps.get("bands")), "why": "هواوي/MikroTik فقط",
+         "fix": "راوتر هواوي أو MikroTik"},
+        {"name": "حظر الأجهزة", "ok": bool(caps.get("block")), "why": "فلتر MAC في الراوتر",
+         "fix": "راوتر يدعم فلتر الأجهزة"},
+        {"name": "حدود سرعة لكل جهاز", "ok": bool(caps.get("limits")), "why": "QoS لكل جهاز — MikroTik يدعمها، هواوي CPE لا يكشفها",
+         "fix": "MikroTik كبوابة، أو جدولة/حظر على هواوي"},
+        {"name": "محرك VPN المحمول", "ok": bool(diag.get("exe")), "why": "OpenVPN + Wintun مدمجان",
+         "fix": "أعد فك ضغط الحزمة كاملة"},
+        {"name": "محوّل Wintun", "ok": "NetCenter Wintun" in str(diag.get("adapters") or ""), "why": "يُنشأ تلقائياً قبل أول اتصال",
+         "fix": "زر «إنشاء المحوّل الآن» في قسم الحماية"},
+    ]
+    score = round(100 * sum(1 for c in checks if c["ok"]) / len(checks))
+    return jsonify(score=score, checks=checks, caps=caps,
+                   router=(S.info or {}).get("name") or "", version=VERSION)
+
+
 @app.get("/api/tools/overview")
 @admin_required
 def api_tools_overview():
@@ -3405,11 +4200,22 @@ def api_tools_overview():
         pub = {"ip": "188.54.12.97", "isp": "AS48237 Zain KSA", "city": "Riyadh", "country": "SA"}
         lat = [{"host": h, "name": n, "ms": round(random.uniform(18, 95), 1) if h != "tiktok.com" or not CFG.get("_demo_block") else None} for h, n in SV.SERVICES]
     else:
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as _TE
+        pub, lat = {"ip": None}, []
         with ThreadPoolExecutor(2) as ex:
             f1, f2 = ex.submit(SV.public_info), ex.submit(SV.latency_all)
-            pub, lat = f1.result(), f2.result()
-    gw = (S.router.dhcp() or {}).get("routerIp") if S.router is not None and getattr(S.router, "caps", {}).get("static") else R.default_gateway()
+            try:
+                pub = f1.result(timeout=9)
+            except Exception:
+                pass
+            try:
+                lat = f2.result(timeout=12)
+            except Exception:
+                lat = [{"host": h, "name": n, "ms": None} for h, n in SV.SERVICES]
+    try:
+        gw = (S.router.dhcp() or {}).get("routerIp") if S.router is not None and getattr(S.router, "caps", {}).get("static") else R.default_gateway()
+    except Exception:
+        gw = R.default_gateway()
     return jsonify(public=pub, latency=lat, local={"ip": R.local_ip(), "gateway": gw or "", "host": socket.gethostname()})
 
 

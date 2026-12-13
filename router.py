@@ -28,8 +28,64 @@ def bands_from_mask(hexmask: str) -> list[int]:
 def mask_from_bands(bands: list[int]) -> str:
     m = 0
     for b in bands:
-        m |= 1 << (int(b) - 1)
+        b = int(b)
+        if 1 <= b <= 64:
+            m |= 1 << (b - 1)
     return format(m, "X")
+
+
+def norm_mask(hexmask) -> str:
+    """توحيد صيغة القناع للمقارنة: الراوتر قد يعيده بأصفار بادئة أو أحرف صغيرة
+    (مثال: 000000000800C5 مقابل 800C5) — المقارنة النصية المباشرة كانت تجعل
+    «التثبيت الدائم» يعيد إرسال القفل كل دقيقة ويقطع الاتصال بلا سبب."""
+    try:
+        return format(int(str(hexmask or "0").strip() or "0", 16), "X")
+    except Exception:
+        return str(hexmask or "").strip().upper().lstrip("0") or "0"
+
+
+def masks_equal(a, b) -> bool:
+    return norm_mask(a) == norm_mask(b)
+
+
+# قناع «كل الترددات» الذي تعيده هواوي — ليس قائمة ترددات مدعومة فعلياً
+ALL_BANDS_MASK = "7FFFFFFFFFFFFFFF"
+
+
+def parse_allowed_bands(entries) -> tuple[list[int], str]:
+    """استخراج الترددات المدعومة من LTEBandList.
+
+    الصيغة المعتادة: عنصر واحد مجمّع (LTE BC1/LTE BC3/... بقيمة قناعها)
+    ثم عنصر «All bands» بقيمة 7FFF... — وبعض الفيرمويرات تسرد كل تردد
+    في عنصر مستقل. الكود القديم كان يأخذ أول عنصر غير «All» فقط، فإذا
+    كان السرد فردياً ظهر تردد واحد ورفض الراوتر/البرنامج دمج الباقي.
+    الحل: اتحاد كل العناصر عدا قناع «الكل»، مع الاستعانة بأرقام BC في الاسم.
+    """
+    union = 0
+    default = ""
+    for x in entries or []:
+        if not isinstance(x, dict):
+            continue
+        val = norm_mask(x.get("Value") or "")
+        name = str(x.get("Name") or "")
+        # قناع «الكل» يأتي بصيغتين (7FFF... بـ15 أو 14 خانة F) — أي قناع
+        # بأكثر من 32 بتاً ليس قائمة ترددات حقيقية لأي راوتر منزلي
+        if not val or val == "0" or bin(int(val, 16)).count("1") > 32:
+            continue
+        try:
+            union |= int(val, 16)
+        except Exception:
+            pass
+        for n in re.findall(r"BC(\d{1,2})", name, re.I):
+            b = int(n)
+            if 1 <= b <= 64:
+                union |= 1 << (b - 1)
+        if not default:
+            default = val
+    if not union:
+        return [], ALL_BANDS_MASK
+    bands = [i + 1 for i in range(64) if (union >> i) & 1]
+    return bands, format(union, "X")
 
 
 def num(s):
@@ -337,6 +393,9 @@ class HuaweiRouter:
         r = {
             "t": time.time(),
             "lteBand": int(num(s.get("band")) or 0) or None, "lteBw": num(s.get("dlbandwidth")),
+            "lteUlBw": num(s.get("ulbandwidth")), "rssi": num(s.get("rssi")),
+            "dlFreq": str(s.get("dlfrequency") or ""), "ulFreq": str(s.get("ulfrequency") or ""),
+            "wanIp": str(st.get("WanIPAddress") or ""), "netType": str(st.get("CurrentNetworkType") or ""),
             "rsrp": num(s.get("rsrp")), "rsrq": num(s.get("rsrq")), "sinr": num(s.get("sinr")),
             "nrRsrp": num(s.get("nrrsrp")), "nrRsrq": num(s.get("nrrsrq")), "nrSinr": num(s.get("nrsinr")),
             "nrBw": num(s.get("nrdlbandwidth")), "nrArfcn": nr_arfcn, "nr": nr_band(nr_arfcn),
@@ -345,42 +404,84 @@ class HuaweiRouter:
             "dl": (num(tr.get("CurrentDownloadRate")) or 0) * 8 / 1e6, "ul": (num(tr.get("CurrentUploadRate")) or 0) * 8 / 1e6,
             "uptime": int(num(tr.get("CurrentConnectTime")) or 0),
             "monthDl": num(ms.get("CurrentMonthDownload")), "monthUl": num(ms.get("CurrentMonthUpload")),
-            "lteMask": (nm.get("LTEBand") or "").upper(), "netMode": nm.get("NetworkMode"), "netBand": nm.get("NetworkBand"),
+            "lteMask": norm_mask(nm.get("LTEBand") or ""), "netMode": nm.get("NetworkMode"), "netBand": nm.get("NetworkBand"),
             "operator": plmn.get("FullName") or plmn.get("ShortName") or "",
+            # هوية الخلية الخادمة — أساس ميزة اكتشاف الأبراج
+            "cellId": int(num(s.get("cell_id")) or 0) or None,
+            "pci": int(num(s.get("pci")) or 0) or None,
+            "earfcn": int(num(s.get("earfcn") or s.get("dlfrequency")) or 0) or None,
+            "plmn": str(s.get("plmn") or plmn.get("Numeric") or "").strip(),
+            "tac": str(s.get("tac") or "").strip(),
         }
+        if r["cellId"]:
+            r["enbId"] = r["cellId"] >> 8          # eNodeB = Cell ID ÷ 256
+            r["sector"] = r["cellId"] & 0xFF       # القطاع داخل البرج
+        else:
+            r["enbId"] = r["sector"] = None
         r["has5g"] = r["nrRsrp"] is not None
         return r
 
     def allowed_bands(self) -> tuple[list[int], str]:
         d = self._call(lambda c: c.net.net_mode_list())
         lst = as_list((d.get("LTEBandList") or {}).get("LTEBand"))
-        default = None
-        for x in lst:
-            if not re.search("all", str(x.get("Name") or ""), re.I):
-                default = x.get("Value")
-                break
-        if default is None and lst:
-            default = lst[0].get("Value")
-        default = (default or "").upper()
-        return bands_from_mask(default), default
+        bands, default = parse_allowed_bands(lst)
+        if bands:
+            return bands, default
+        # فيرموير لا يسرد إلا «All bands»: جرّب القناع الحالي إن لم يكن قناع الكل
+        try:
+            cur = norm_mask(self._call(lambda c: c.net.net_mode()).get("LTEBand") or "")
+            if cur and not masks_equal(cur, ALL_BANDS_MASK):
+                return bands_from_mask(cur), cur
+        except Exception:
+            pass
+        return [], ALL_BANDS_MASK
 
     def set_lte_mask(self, mask: str):
+        """قفل/دمج الترددات مع سلسلة بدائل عند رفض المعاملات (100006/100005).
+
+        سبب الخطأ الشائع: قناع 3G (NetworkBand) المخزّن في الراوتر غير صالح
+        مع الوضع الحالي، أو وضع شبكة 5G لا تعرفه المكتبة، أو فيرموير يطلب
+        القناع مكمّلاً لـ16 خانة. نجرب البدائل الآمنة بالترتيب ولا نكرر
+        المحاولة أبداً عند أخطاء الدخول/القفل.
+        """
+        mask = norm_mask(mask)
+
         def f(c):
             nm = c.net.net_mode()
-            from huawei_lte_api.enums.net import NetworkModeEnum
-            mode = nm.get("NetworkMode") or "00"
-            try:
-                mode = NetworkModeEnum(mode)
-            except Exception:
-                pass
-            nb = nm.get("NetworkBand") or "3FFFFFFF"
-            try:
-                return c.net.set_net_mode(mask, nb, mode)
-            except Exception as e:
-                # بعض الفيرمويرات ترفض قناع 3G المخزّن (100006) — نعيد بقناع كامل
-                if "100006" in str(e) and nb != "7FFFFFFFFFFFFFFF":
-                    return c.net.set_net_mode(mask, "7FFFFFFFFFFFFFFF", mode)
-                raise
+            mode = str(nm.get("NetworkMode") or "00")
+            nb = str(nm.get("NetworkBand") or "3FFFFFFF")
+            attempts = [
+                (mask, nb, mode),                       # الوضع الحالي كما هو
+                (mask, "3FFFFFFF", mode),               # قناع 3G القياسي الكامل
+                (mask.zfill(16), "3FFFFFFF", mode),     # قناع مكمّل 16 خانة
+                (mask.lower(), "3fffffff", mode),       # أحرف صغيرة (فيرمويرات قديمة)
+            ]
+            # وضع لا يشمل 4G أصلاً (2G/3G فقط) سيرفض أي قناع LTE حتماً
+            if mode in ("01", "02", "0201"):
+                attempts.append((mask, "3FFFFFFF", "0302"))
+            seen, last = set(), None
+            for m, b, md in attempts:
+                if (m, b, md) in seen:
+                    continue
+                seen.add((m, b, md))
+                try:
+                    return c.net.set_net_mode(m, b, md)
+                except Exception as e:
+                    last = e
+                    s = str(e)
+                    if any(x in s for x in self._AUTH_MARKERS) or "108003" in s:
+                        raise
+                    if not any(x in s for x in ("100006", "100005", "100002", "Invalid")):
+                        # قد يكون الرفض لأن الراديو يعيد التسجيل والرد ضاع —
+                        # تحقق من القناع الفعلي قبل إعلان الفشل
+                        try:
+                            cur = c.net.net_mode().get("LTEBand")
+                            if masks_equal(cur, mask):
+                                return {"ok": True, "verified": True}
+                        except Exception:
+                            pass
+                        raise
+            raise last
         return self._call(f)
 
     def _blacklist(self, c) -> tuple[list[dict], list[str]]:
@@ -613,6 +714,72 @@ class HuaweiRouter:
             return True
         return self._call(f)
 
+    # ---- بأسلوب LTE H-Monitor: هوائي، رسائل، USSD، وبيانات خام للتشخيص ----
+    def antenna(self):
+        def f(c):
+            out = {"supported": False, "type": "", "status": ""}
+            for key, fn in (("type", c.device.get_antenna_settings), ("status", c.device.antenna_status)):
+                try:
+                    d = fn() or {}
+                    out["supported"] = True
+                    out[key] = str(d.get("antenna_type") or d.get("AntennaType") or d.get("antenna_status") or d)
+                except Exception:
+                    pass
+            return out
+        return self._call(f)
+
+    def set_antenna(self, mode):
+        from huawei_lte_api.enums.device import AntennaTypeEnum
+        m = {"auto": AntennaTypeEnum.AUTO, "internal": AntennaTypeEnum.INTERNAL,
+             "external": AntennaTypeEnum.EXTERNAL}.get(str(mode).lower())
+        if m is None:
+            raise ValueError("وضع هوائي غير معروف")
+        return self._call(lambda c: c.device.set_antenna_settings(antenna_type=m))
+
+    def sms_list(self, count=30):
+        def f(c):
+            d = c.sms.get_sms_list(page=1, read_count=count) or {}
+            msgs = d.get("Messages") or {}
+            items = msgs.get("Message") if isinstance(msgs, dict) else []
+            if isinstance(items, dict):
+                items = [items]
+            out = []
+            for m in items or []:
+                out.append({"phone": str(m.get("Phone") or ""), "date": str(m.get("Date") or ""),
+                            "content": str(m.get("Content") or ""), "unread": str(m.get("Smstat")) == "0"})
+            try:
+                cnt = c.sms.sms_count() or {}
+            except Exception:
+                cnt = {}
+            return {"messages": out, "unread": int(num(cnt.get("LocalUnread")) or 0),
+                    "total": int(num(cnt.get("LocalInbox")) or len(out))}
+        return self._call(f)
+
+    def ussd(self, code):
+        import time as _t
+        def f(c):
+            c.ussd.send(str(code))
+            for _ in range(12):
+                _t.sleep(1.5)
+                try:
+                    d = c.ussd.get() or {}
+                except Exception:
+                    continue
+                content = str(d.get("content") or "")
+                if content:
+                    return {"content": content}
+            return {"content": ""}
+        return self._call(f)
+
+    def raw(self, what):
+        eps = {"signal": "device/signal", "netmode": "net/net-mode", "cellinfo": "net/cell-info",
+               "sec-cell": "device/sec-cell-info", "ca": "net/ca-scell-info",
+               "traffic": "monitoring/traffic-statistics", "plmn": "net/current-plmn"}
+        ep = eps.get(str(what))
+        if not ep:
+            raise ValueError("قسم غير معروف")
+        return self._call(lambda c: c.monitoring._session.get(ep))
+
     def reboot(self):
         from huawei_lte_api.enums.device import ControlModeEnum
         return self._call(lambda c: c.device.set_control(ControlModeEnum.REBOOT))
@@ -758,7 +925,10 @@ class DemoRouter:
              "nrArfcn": 636660 if p and p.get("nr") else None, "nr": "n78" if p and p.get("nr") else "",
              "connected": bool(p), "signalIcon": 5 if p else 0, "dl": dl, "ul": dl / 6,
              "uptime": int(time.time() - self.t0) + 52300, "monthDl": 412.6e9, "monthUl": 38.2e9,
-             "lteMask": self.mask, "netMode": "00", "netBand": "3FFFFFFF", "operator": "zain KSA"}
+             "lteMask": self.mask, "netMode": "00", "netBand": "3FFFFFFF", "operator": "zain KSA",
+             "cellId": 1234567, "enbId": 4822, "sector": 135, "pci": 231, "earfcn": 1850, "plmn": "42004", "tac": "12345",
+             "lteUlBw": p["bw"] if p else None, "rssi": -51, "dlFreq": "1850MHz", "ulFreq": "1755MHz",
+             "wanIp": "10.24.8.15", "netType": "101"}
         r["has5g"] = r["nrRsrp"] is not None
         return r
 
@@ -844,7 +1014,27 @@ class DemoRouter:
     def set_guest(self, on):
         pass
 
+    def antenna(self):
+        return {"supported": True, "type": getattr(self, "_antenna", "auto"), "status": "تجريبي"}
+
+    def set_antenna(self, mode):
+        self._antenna = str(mode)
+        return True
+
+    def sms_list(self, count=30):
+        return {"messages": [
+            {"phone": "zain", "date": "2026-12-11 09:12:00", "content": "تم تجديد باقتك بنجاح. المتبقي 180GB.", "unread": True},
+            {"phone": "700", "date": "2026-12-10 18:40:00", "content": "رمز التحقق الخاص بك هو 482913", "unread": False}],
+            "unread": 1, "total": 2}
+
+    def ussd(self, code):
+        return {"content": "رصيدك المتبقي: 180GB — صالح حتى 2027-01-09 (تجريبي)"}
+
+    def raw(self, what):
+        return {"demo": True, "section": what, "signal": {"rsrp": "-70dBm", "sinr": "16dB", "band": "3"}}
+
     def reboot(self):
+
         self.t0 = time.time()
         self.mask = self.default  # إعادة التشغيل في بعض الراوترات تُرجع الترددات للتلقائي — يختبر التثبيت الدائم
 

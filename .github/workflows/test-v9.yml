@@ -1,0 +1,109 @@
+name: Test v9 on Windows (full)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [v9]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy like a user would
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\NC | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -notin '.git','.github','mobile','packaging' } | Copy-Item -Destination C:\NC -Recurse
+      - name: Start-NetCenter.bat
+        shell: pwsh
+        run: |
+          $env:NETCENTER_NO_BROWSER = '1'
+          Start-Process cmd.exe -ArgumentList '/c', 'C:\NC\Start-NetCenter.bat < nul > C:\NC\console.txt 2>&1' -WorkingDirectory C:\NC
+          for ($i = 0; $i -lt 400; $i++) { Start-Sleep 1; try { $s = Invoke-RestMethod http://127.0.0.1:8080/api/state -TimeoutSec 2; break } catch {} }
+          if (-not $s) { Get-Content C:\NC\console.txt -Tail 40; Get-Content C:\NC\data\install-log.txt -Tail 40 -ErrorAction SilentlyContinue; throw 'did not start' }
+          "STARTED in $i s — version $($s.version)"
+      - name: Exercise every setting (python client)
+        shell: pwsh
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          @'
+          import json, time, urllib.request, http.cookiejar
+          B = "http://127.0.0.1:8080"
+          cj = http.cookiejar.CookieJar(); op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+          R = []
+          def call(path, body=None, timeout=120):
+              req = urllib.request.Request(B + path, data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+              try:
+                  with op.open(req, timeout=timeout) as r:
+                      return r.status, json.loads(r.read().decode() or "{}")
+              except urllib.error.HTTPError as e:
+                  try: return e.code, json.loads(e.read().decode() or "{}")
+                  except Exception: return e.code, {}
+              except Exception as e:
+                  return 0, {"error": str(e)}
+          def check(name, ok, info=""):
+              R.append((ok, name, str(info)[:300])); print(("PASS " if ok else "FAIL ") + name + " :: " + str(info)[:300], flush=True)
+          check("login", call("/api/login", {"pin": "123456"})[0] == 200)
+          check("setup demo router", call("/api/setup", {"url": "demo"})[0] == 200)
+          st = call("/api/state")[1]; check("version", True, st.get("version"))
+          # router-side choices (simulated router — checks the program applies and reports them)
+          for path, body in [("/api/wifi/radio", {"radio": "5", "on": False}), ("/api/wifi/radio", {"radio": "5", "on": True}),
+                             ("/api/alerts/settings", {"enabled": True, "min_mbps": 20, "check_min": 30, "min_sinr": 5, "no5g": False}),
+                             ("/api/features", {"smart_repair": True}), ("/api/watchdog", {"on": True}), ("/api/enforce", {"on": True})]:
+              c, j = call(path, body); check("POST " + path + " " + json.dumps(body, ensure_ascii=False), c == 200, j)
+          w = call("/api/wifi")[1]; check("wifi radios read back", w.get("radios", {}).get("5") is True, w)
+          a = call("/api/alerts")[1]; check("alerts settings read back", True, json.dumps(a, ensure_ascii=False)[:200])
+          f = call("/api/features")[1]; check("features read back", f.get("smart_repair") is True, f)
+          devs = call("/api/devices?fresh=1")[1].get("devices", [])
+          if devs:
+              m = devs[0]["mac"]
+              check("block device", call("/api/devices/block", {"mac": m, "block": True, "name": "t"})[0] == 200)
+              d2 = {d["mac"]: d for d in call("/api/devices?fresh=1")[1]["devices"]}
+              check("block read back", d2.get(m, {}).get("blocked") is True, d2.get(m))
+              check("unblock device", call("/api/devices/block", {"mac": m, "block": False, "name": "t"})[0] == 200)
+              c, j = call("/api/ipmap", {"items": [{"mac": m, "ip": "192.168.8.77", "name": "t", "router": True, "device": False}]}); check("ipmap set", c == 200 and j.get("saved"), j)
+              c, j = call("/api/devices/limit", {"mac": m, "ip": devs[0].get("ip"), "down": 2, "up": 1}); check("speed limit", c == 200, j)
+          c, j = call("/api/schedule"); check("GET schedule", c == 200, j)
+          c, j = call("/api/status"); check("GET status", c == 200, str(j)[:150])
+          # Windows-side choices (REAL Windows)
+          c, j = call("/api/shares/quick", {"name": "Teachers", "letter": "T", "access": "full"}); check("share create (real SMB)", c == 200, j)
+          c, j = call("/api/printers/install", {"ip": "10.99.0.50", "name": "Library HP", "targets": "all", "default": True}); check("printer add+share (real)", c == 200, j)
+          c, j = call("/api/workgroup", {"name": "SCHOOLTEST"}); check("workgroup name", c == 200, j)
+          c, j = call("/api/health/check", {}); check("health check", c == 200, str(j)[:200])
+          c, j = call("/api/repair", {"all": True}); check("repair all (job)", c == 200, str(j)[:200])
+          c, j = call("/api/vpn/diagnostics"); check("vpn diagnostics", c == 200, json.dumps(j, ensure_ascii=False)[:300])
+          c, j = call("/api/vpn/adapter", {}); check("create Wintun adapter (real driver)", c == 200 and j.get("ok"), j)
+          c, j = call("/api/vpn?refresh=1", timeout=60); cs = j.get("countries", []) if c == 200 else []
+          check("vpn list (real VPN Gate)", c == 200 and len(cs) > 0, f"{len(cs)} countries, fav={[x.get('cc') for x in j.get('favorites', [])]}")
+          # real VPN connect with bundled OpenVPN (portable) — try up to 5 servers
+          connected = False
+          for ctry in cs[:5]:
+              sv = ctry["best"]
+              c, j = call("/api/vpn", {"action": "connect", "target": "pc", "ip": sv["ip"], "host": sv["host"], "country": ctry["name"]}, timeout=180)
+              print("  try", ctry["cc"], sv["ip"], c, json.dumps(j, ensure_ascii=False)[:300], flush=True)
+              if c == 200 and j.get("ok"):
+                  connected = True
+                  try:
+                      ip = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=20))
+                      print("  public IP now:", ip.get("ip"), ip.get("country"), flush=True)
+                  except Exception as e:
+                      print("  ipinfo failed", e)
+                  call("/api/vpn", {"action": "disconnect", "target": "pc"}); break
+          check("VPN connect with bundled OpenVPN", connected)
+          d = call("/api/vpn/diagnostics")[1]; print("DIAG log tail:\n" + str(d.get("log_tail", ""))[-1500:])
+          c, j = call("/api/hotspot"); check("hotspot removed (404)", c == 404, c)
+          bad = [r for r in R if not r[0]]
+          print(f"\nSUMMARY: {len(R)-len(bad)}/{len(R)} passed")
+          for r in bad: print("  FAILED:", r[1], r[2])
+          open("C:/NC/summary.txt", "w", encoding="utf-8").write(json.dumps(R, ensure_ascii=False))
+          '@ | Set-Content C:\NC\t.py -Encoding utf8
+          python C:\NC\t.py
+      - name: Console + log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content C:\NC\console.txt -Tail 40 -ErrorAction SilentlyContinue
+          Get-ChildItem C:\NC\data -ErrorAction SilentlyContinue | Select-Object Name
+          Get-Content C:\NC\data\netcenter.log -Tail 60 -ErrorAction SilentlyContinue

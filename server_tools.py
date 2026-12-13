@@ -56,6 +56,18 @@ def ps_json(script: str, env=None, timeout=60):
     return d if isinstance(d, list) else [d]
 
 
+def is_admin() -> bool:
+    """هل يعمل البرنامج بصلاحيات مدير؟ OpenVPN يحتاجها لإضافة المسارات ومحوّل TUN —
+    بدونها يفشل الاتصال بصمت كما في Avira الذي يعمل كخدمة نظام."""
+    if not IS_WIN:
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
 # ------------------------------------------------------------ connectivity (any OS)
 PORTS = {445: "مشاركة الملفات", 3389: "سطح المكتب البعيد", 9100: "طابعة RAW", 631: "طابعة IPP", 515: "طابعة LPD",
          80: "ويب", 1433: "SQL Server", 139: "NetBIOS"}
@@ -373,7 +385,11 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
     OVPN_EXES = [r"C:\Program Files\OpenVPN\bin\openvpn.exe", r"C:\Program Files (x86)\OpenVPN\bin\openvpn.exe"]
 
     def _ovpn_exe(self) -> str | None:
-        """OpenVPN من المثبّت الرسمي (32 أو 64 بت) قبل أي محاولة تنزيل."""
+        """OpenVPN المحمول المدمج مع البرنامج أولاً (tools/openvpn — بلا تثبيت)،
+        ثم نسخة مثبّتة رسمياً إن وجدت."""
+        portable = Path(__file__).resolve().parent / "tools" / "openvpn" / "openvpn.exe"
+        if portable.exists():
+            return str(portable)
         for x in self.OVPN_EXES:
             if os.path.exists(x):
                 return x
@@ -384,23 +400,144 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def vpn_connect_ovpn(self, server, config: str, timeout=40):
+
+    ADAPTER = "NetCenter Wintun"
+
+    def _tapctl(self):
         exe = self._ovpn_exe()
         if not exe:
-            code, out = ps("winget install -e --id OpenVPNTechnologies.OpenVPN --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; 'OK'",
-                           strict=False, timeout=600)
-            exe = self._ovpn_exe()
-            if not exe:
-                raise RuntimeError("تعذّر تثبيت OpenVPN تلقائياً — ثبّته من openvpn.net (مجاني) ثم أعد المحاولة")
+            return None
+        t = Path(exe).parent / "tapctl.exe"
+        return str(t) if t.exists() else None
+
+    def _adapter_exists(self, tapctl):
+        try:
+            out = subprocess.run([tapctl, "list"], capture_output=True, text=True,
+                                 timeout=30, creationflags=CREATE_NO_WINDOW)
+            return self.ADAPTER.lower() in (out.stdout or "").lower()
+        except Exception:
+            return False
+
+    def _create_adapter_via_wintun_dll(self):
+        """إنشاء المحوّل عبر wintun.dll المدمجة مباشرة (WintunCreateAdapter).
+
+        مهم: tapctl وحده لا يكفي على جهاز لم يُثبَّت عليه OpenVPN من قبل،
+        لأنه يستدعي DiInstallDevice التي تبحث عن حزمة تعريف Wintun في
+        مخزن تعريفات ويندوز (Driver Store) — وهي غير موجودة عندنا لأننا
+        استخرجنا الملفات التنفيذية فقط دون تشغيل المثبّت. أما wintun.dll
+        فتحمل التعريف الموقّع مدمجاً داخلها وتثبّته بنفسها عند إنشاء
+        المحوّل (هكذا تعمل التطبيقات المحمولة مثل WireGuard). يحتاج مديراً
+        وبايثون 64-بت لتحميل DLL بصيغة amd64."""
+        exe = self._ovpn_exe()
+        if not exe:
+            return False, "OpenVPN المحمول غير موجود"
+        dll = Path(exe).parent / "wintun.dll"
+        if not dll.exists():
+            return False, "wintun.dll غير موجودة بجانب OpenVPN المحمول"
+        try:
+            import ctypes
+            lib = ctypes.WinDLL(str(dll), use_last_error=True)
+            lib.WintunCreateAdapter.restype = ctypes.c_void_p
+            lib.WintunCreateAdapter.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p]
+            lib.WintunCloseAdapter.argtypes = [ctypes.c_void_p]
+            handle = lib.WintunCreateAdapter(self.ADAPTER, "NetCenter", None)
+            if not handle:
+                err = ctypes.get_last_error()
+                return False, f"WintunCreateAdapter فشل (Win32 error {err})"
+            # إغلاق المقبض لا يحذف المحوّل؛ يبقى مسجلاً في ويندوز ليفتحه
+            # OpenVPN لاحقاً عبر --dev-node بنفس الاسم.
+            lib.WintunCloseAdapter(handle)
+            return True, "أُنشئ المحوّل وثُبّت تعريف Wintun من wintun.dll المدمجة"
+        except OSError as e:
+            # غالباً بايثون 32-بت لا يستطيع تحميل DLL بصيغة amd64
+            return False, f"تعذّر تحميل wintun.dll: {e}"[:200]
+        except Exception as e:
+            return False, str(e)[:200]
+
+    def ensure_wintun_adapter(self):
+        """OpenVPN 2.6 لا ينشئ محوّل Wintun بنفسه — يجب إنشاؤه قبل الاتصال
+        (هذا سبب فشل «تعذّر إنشاء محوّل Wintun» رغم صلاحيات المدير).
+        ننشئه مرة واحدة باسم ثابت فيبقى جاهزاً لكل اتصال لاحق.
+        الترتيب: موجود؟ ← إنشاء عبر wintun.dll (يثبّت التعريف المدمج،
+        يعمل حتى لو لم يُثبَّت OpenVPN على الجهاز أبداً) ← tapctl كاحتياط
+        (ينجح فقط إن كانت حزمة التعريف في مخزن تعريفات ويندوز أصلاً)."""
+        tapctl = self._tapctl()
+        if tapctl and self._adapter_exists(tapctl):
+            return True, "المحوّل موجود"
+        ok, why = self._create_adapter_via_wintun_dll()
+        if ok:
+            return True, why
+        if not tapctl:
+            return False, why + " — وtapctl.exe غير موجود بجانب OpenVPN المحمول"
+        try:
+            r = subprocess.run([tapctl, "create", "--hwid", "wintun", "--name", self.ADAPTER],
+                               capture_output=True, text=True, timeout=60,
+                               cwd=str(Path(tapctl).parent), creationflags=CREATE_NO_WINDOW)
+            msg = ((r.stdout or "") + (r.stderr or "")).strip()
+            if r.returncode == 0 or "already exists" in msg.lower() or self._adapter_exists(tapctl):
+                return True, msg[-200:] or "أُنشئ المحوّل بـ tapctl"
+            return False, (why + " | tapctl: " + (msg[-200:] or ("exit " + str(r.returncode))))[-300:]
+        except Exception as e:
+            return False, (why + " | tapctl: " + str(e))[:300]
+
+    def vpn_diagnostics(self):
+        exe = self._ovpn_exe()
+        d = self._ovpn_dir()
+        logf = d / "openvpn.log"
+        tail = ""
+        try:
+            if logf.exists():
+                tail = "\n".join(logf.read_text(errors="ignore").splitlines()[-25:])
+        except OSError:
+            pass
+        adapters = ""
+        tapctl = self._tapctl()
+        if tapctl and IS_WIN:
+            try:
+                r = subprocess.run([tapctl, "list"], capture_output=True, text=True,
+                                   timeout=30, creationflags=CREATE_NO_WINDOW)
+                adapters = (r.stdout or r.stderr or "").strip()[-600:]
+            except Exception as e:
+                adapters = str(e)[:200]
+        return {"admin": is_admin(), "exe": exe or "", "tapctl": tapctl or "",
+                "adapter": self.ADAPTER, "adapters": adapters, "log_tail": tail,
+                "windows": IS_WIN}
+
+    def vpn_connect_ovpn(self, server, config: str, timeout=35):
+        exe = self._ovpn_exe()
+        if not exe:
+            raise RuntimeError("ملفات OpenVPN المحمولة ناقصة من مجلد البرنامج (tools/openvpn) — أعد تنزيل الحزمة وفك ضغطها كاملة")
+        if not is_admin():
+            raise RuntimeError("VPN على هذا الكمبيوتر يحتاج تشغيل البرنامج كمدير (لإضافة المسارات) — أغلقه وشغّل Start-NetCenter-Admin.bat")
         self.vpn_disconnect()
+        ok, why = self.ensure_wintun_adapter()
+        if not ok:
+            raise RuntimeError("تعذّر إنشاء محوّل Wintun رغم صلاحيات المدير: " + why +
+                               " — جرّب إعادة تشغيل الكمبيوتر، وإن استمر أرسل لقطة من «تشخيص VPN» في قسم الحماية")
         d = self._ovpn_dir()
         cfg = d / "current.ovpn"
         logf = d / "openvpn.log"
-        extra = "\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC\ndata-ciphers-fallback AES-128-CBC\nconnect-retry-max 2\nverb 3\n"
-        cfg.write_text(re.sub(r"(?m)^\s*(cipher|data-ciphers)\b.*$", "", config) + extra, encoding="utf-8")
+        # تنظيف توجيهات VPN Gate التي تعلّق الاتصال: resolv-retry infinite يجعل
+        # OpenVPN يعيد المحاولة للأبد فلا يفشل ولا ينجح، وغياب بيانات الدخول
+        # يجعله ينتظر إدخالاً تفاعلياً في نافذة مخفية (السبب الرئيسي لتعطّل VPN)
+        body = re.sub(r"(?m)^\s*(cipher|data-ciphers|data-ciphers-fallback|resolv-retry|auth-user-pass|verb|connect-retry.*|block-outside-dns)\b.*$\n?", "", config)
+        extra = ("\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
+                 "\ndata-ciphers-fallback AES-128-CBC\nresolv-retry 3\nconnect-retry 2 5"
+                 "\nconnect-retry-max 1\nconnect-timeout 15\nauth-nocache\nblock-outside-dns\nverb 3\n")
+        cfg.write_text(body.rstrip() + extra, encoding="utf-8")
+        auth = d / "auth.txt"
+        auth.write_text("vpn\nvpn\n", encoding="utf-8")
+        try:
+            auth.chmod(0o600)
+        except Exception:
+            pass
         if logf.exists():
             logf.unlink()
-        self._ovpn = subprocess.Popen([exe, "--config", str(cfg), "--log", str(logf)], cwd=str(d),
+        # Wintun: محوّل مدمج في wintun.dll بجانب openvpn.exe — يُثبّت تعريفه
+        # تلقائياً عند أول اتصال (يحتاج مديراً)، فلا حاجة لمثبّت OpenVPN أصلاً
+        self._ovpn = subprocess.Popen([exe, "--config", str(cfg), "--auth-user-pass", str(auth),
+                                       "--windows-driver", "wintun", "--dev-node", "NetCenter Wintun",
+                                       "--log", str(logf)], cwd=str(Path(exe).parent),
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
         (d / "server.txt").write_text(server)
         t0 = time.time()
@@ -411,12 +548,30 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
                 return True
             if self._ovpn.poll() is not None or "AUTH_FAILED" in txt or "Exiting due to fatal error" in txt:
                 break
-        last = [l for l in (logf.read_text(errors="ignore") if logf.exists() else "").splitlines() if l.strip()][-1:] or ["لا استجابة"]
+        txt = logf.read_text(errors="ignore") if logf.exists() else ""
         self.vpn_disconnect()
-        raise RuntimeError("الخادم لم يستجب: " + last[0][-120:])
+        raise RuntimeError(self._ovpn_friendly(txt))
+
+    @staticmethod
+    def _ovpn_friendly(txt: str) -> str:
+        low = txt.lower()
+        if "auth_failed" in low:
+            return "الخادم رفض الدخول (AUTH_FAILED) — خادم متطوع مزدحم أو متوقف"
+        if "cannot allocate tun/tap" in low or "all tap-windows" in low or "no tap" in low or "wintun" in low:
+            lines = [l for l in txt.splitlines() if l.strip()]
+            return "مشكلة محوّل Wintun: " + (lines[-1][-160:] if lines else "غير معروف")
+        if "route addition failed" in low or "access is denied" in low:
+            return "تعذّرت إضافة مسارات VPN — شغّل البرنامج كمدير (Start-NetCenter-Admin.bat)"
+        if "tls handshake failed" in low or "tls error" in low:
+            return "فشلت مصافحة TLS مع الخادم — غالباً محجوب أو متوقف"
+        if "connection refused" in low or "connection reset" in low:
+            return "الخادم رفض الاتصال — متوقف حالياً"
+        lines = [l for l in txt.splitlines() if l.strip()]
+        return "الخادم لم يستجب: " + (lines[-1][-120:] if lines else "لا استجابة")
 
     def vpn_disconnect(self):
-        ps("rasdial.exe 'NetCenter VPN' /disconnect | Out-Null; 'OK'", strict=False)
+        self.vpn_killswitch(False)
+        ps("rasdial.exe 'NetCenter VPN' /disconnect | Out-Null; 'OK'", strict=False, timeout=30)
         p = getattr(self, "_ovpn", None)
         if p and p.poll() is None:
             p.terminate()
@@ -424,21 +579,49 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
                 p.wait(8)
             except Exception:
                 p.kill()
-        subprocess.run(["taskkill", "/F", "/IM", "openvpn.exe"], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        else:
+            # عملية OpenVPN الخاصة بنا فقط (بمسار ملفنا) — لا نقتل VPN آخر للمستخدم
+            ps(r"""Get-CimInstance Win32_Process -Filter "Name='openvpn.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*NetCenter*vpn*current.ovpn*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; 'OK'""",
+               strict=False, timeout=30)
         self._ovpn = None
 
+    def vpn_killswitch(self, on: bool) -> bool:
+        """مفتاح إيقاف الطوارئ بأسلوب Avira (اختياري، مطفأ افتراضياً):
+        عند سقوط النفق يُحجب كل خروج للإنترنت عدا OpenVPN نفسه والشبكة المحلية.
+        يُزال تلقائياً عند الفصل. يحتاج صلاحيات مدير."""
+        if not IS_WIN:
+            return False
+        if not on:
+            ps(r"""Get-NetFirewallRule -DisplayName 'NetCenter-KillSwitch-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+Set-NetFirewallProfile -All -DefaultOutboundAction Allow -ErrorAction SilentlyContinue; 'OK'""", strict=False, timeout=60)
+            return True
+        if not is_admin():
+            raise RuntimeError("مفتاح إيقاف الطوارئ يحتاج تشغيل البرنامج كمدير")
+        exe = self._ovpn_exe() or r"C:\Program Files\OpenVPN\bin\openvpn.exe"
+        code, out = ps(r"""$exe = $env:NC_EXE
+Get-NetFirewallRule -DisplayName 'NetCenter-KillSwitch-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName 'NetCenter-KillSwitch-OpenVPN' -Direction Outbound -Action Allow -Program $exe -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName 'NetCenter-KillSwitch-LAN' -Direction Outbound -Action Allow -RemoteAddress LocalSubnet -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName 'NetCenter-KillSwitch-DHCP' -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 -Profile Any | Out-Null
+Set-NetFirewallProfile -All -DefaultOutboundAction Block
+'OK'""", {"EXE": exe}, timeout=60)
+        if "OK" not in out:
+            self.vpn_killswitch(False)
+            raise RuntimeError("تعذّر تفعيل مفتاح إيقاف الطوارئ: " + clean_err(out))
+        return True
+
     def vpn_status(self) -> dict:
+        base = {"admin": is_admin(), "exe": bool(self._ovpn_exe()), "mode": "openvpn"}
         p = getattr(self, "_ovpn", None)
         if p and p.poll() is None:
             d = self._ovpn_dir()
             txt = (d / "openvpn.log").read_text(errors="ignore") if (d / "openvpn.log").exists() else ""
-            return {"server": (d / "server.txt").read_text() if (d / "server.txt").exists() else "", "connected": "Initialization Sequence Completed" in txt, "mode": "openvpn"}
-        return self._vpn_status_l2tp()
-
-    def _vpn_status_l2tp(self) -> dict:
-        rows = ps_json("Get-VpnConnection -Name 'NetCenter VPN' -AllUserConnection -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{server=$_.ServerAddress;status=[string]$_.ConnectionStatus} }")
-        r = rows[0] if rows else {}
-        return {"server": r.get("server") or "", "connected": r.get("status") == "Connected", "mode": "l2tp"}
+            return {**base, "server": (d / "server.txt").read_text() if (d / "server.txt").exists() else "",
+                    "connected": "Initialization Sequence Completed" in txt,
+                    "connecting": "Initialization Sequence Completed" not in txt}
+        return {**base, **self._vpn_status_l2tp(), "connecting": False}
 
     def install_iis(self, say, folder: str) -> bool:
         say("تفعيل خادم الويب IIS من مزايا ويندوز…")
@@ -532,9 +715,21 @@ class DemoServer:
     def vpn_disconnect(self):
         self._vpn = ""
 
+    def vpn_killswitch(self, on):
+        self._ks = bool(on)
+        return True
+
+    def vpn_diagnostics(self):
+        return {"admin": True, "exe": "tools/openvpn/openvpn.exe", "tapctl": "tools/openvpn/tapctl.exe",
+                "adapter": "NetCenter Wintun", "adapters": "NetCenter Wintun (wintun) — تجريبي",
+                "log_tail": "Initialization Sequence Completed (تجريبي)", "windows": True}
+
+    def ensure_wintun_adapter(self):
+        return True, "تجريبي"
+
     def vpn_status(self):
         v = getattr(self, "_vpn", "")
-        return {"server": v, "connected": bool(v)}
+        return {"server": v, "connected": bool(v), "connecting": False, "admin": True, "exe": True, "mode": "openvpn"}
 
     def roles(self):
         return {"file": {"state": "running", "label": "خادم ملفات (SMB)"}, "print": {"state": "running", "label": "خادم طباعة"},
