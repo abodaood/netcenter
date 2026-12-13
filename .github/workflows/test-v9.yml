@@ -118,7 +118,19 @@ jobs:
               t = time.time()
               try:
                   N.SRV.vpn_connect_ovpn(s["ip"], N.vpn_profile(s["ip"]))
-                  ip = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=20))
+                  print("  tunnel up:", s["cc"], s["ip"], flush=True)
+                  import subprocess
+                  print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | Format-Table InterfaceAlias,ServerAddresses -AutoSize | Out-String -Width 200; Resolve-DnsName ipinfo.io -Type A -ErrorAction SilentlyContinue | Select-Object -First 1 | Out-String; Test-NetConnection 8.8.8.8 -Port 53 -InformationLevel Quiet; Get-NetRoute -DestinationPrefix 0.0.0.0/0,0.0.0.0/1,128.0.0.0/1 | Format-Table DestinationPrefix,InterfaceAlias,NextHop -AutoSize | Out-String -Width 200"], capture_output=True, text=True).stdout)
+                  ip = None
+                  for k in range(6):
+                      try:
+                          ip = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=10)); break
+                      except Exception as e:
+                          print("   dns/http retry", k, e); time.sleep(3)
+                  if not ip:
+                      lg = (N.SRV._ovpn_dir() / "openvpn.log").read_text(errors="ignore").splitlines()
+                      print("\n".join("   | " + l[:200] for l in lg[-25:]))
+                      N.SRV.vpn_disconnect(); continue
                   print(f"CONNECTED {s['cc']} {s['ip']} in {time.time()-t:.1f}s -> public IP {ip.get('ip')} {ip.get('country')}")
                   ok = True
                   N.SRV.vpn_disconnect()

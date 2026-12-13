@@ -526,9 +526,6 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
         # تنظيف توجيهات VPN Gate التي تعلّق الاتصال: resolv-retry infinite يجعل
         # OpenVPN يعيد المحاولة للأبد فلا يفشل ولا ينجح، وغياب بيانات الدخول
         # يجعله ينتظر إدخالاً تفاعلياً في نافذة مخفية (السبب الرئيسي لتعطّل VPN)
-        # بيانات الدخول vpn/vpn تُرسل فقط إن طلبها ملف الخادم (auth-user-pass غير معلّق)؛
-        # إرسالها لخوادم VPN Gate المجهولة يجعل كثيراً منها يرد AUTH_FAILED
-        needs_auth = bool(re.search(r"(?m)^\s*auth-user-pass\b", config))
         body = re.sub(r"(?m)^\s*(cipher|data-ciphers|data-ciphers-fallback|resolv-retry|auth-user-pass|verb|connect-retry.*|block-outside-dns)\b.*$\n?", "", config)
         extra = ("\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
                  "\ndata-ciphers-fallback AES-128-CBC\nresolv-retry 3\nconnect-retry 2 5"
@@ -544,7 +541,7 @@ try { Restart-Service Spooler -Force -ErrorAction Stop; 'أُعيد تشغيل �
             logf.unlink()
         # Wintun: محوّل مدمج في wintun.dll بجانب openvpn.exe — يُثبّت تعريفه
         # تلقائياً عند أول اتصال (يحتاج مديراً)، فلا حاجة لمثبّت OpenVPN أصلاً
-        args = [exe, "--config", str(cfg)] + (["--auth-user-pass", str(auth)] if needs_auth else [])
+        args = [exe, "--config", str(cfg), "--auth-user-pass", str(auth)]
         self._ovpn = subprocess.Popen(args + [
                                        "--windows-driver", "wintun", "--dev-node", self.ADAPTER,
                                        "--log", str(logf)], cwd=str(Path(exe).parent),
